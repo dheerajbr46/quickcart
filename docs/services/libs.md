@@ -3,8 +3,9 @@
 ## libs/event-contracts
 - `EventEnvelope`, all command/event records from `docs/03-events.md`, `EventTypes` registry
   (`Map<String, Class<?>>` + `version`), `Topics` constants.
-- `EnvelopeFactory.wrap(payload, aggregateId, correlationId, causationId)`.
-- No Spring dependency (Jackson annotations only). Unit test: every registered type round-trips through JSON.
+- `EnvelopeFactory.wrap(payload, aggregateId, correlationId, causationId)` and `payloadOf(envelope)`. The factory is
+  constructed with a `JsonMapper`, a `Clock` and an event-id `Supplier<UUID>` (wired to `Ids::newId` from messaging-support).
+- No Spring dependency (Jackson 3 databind and annotations only). Unit test: every registered type round-trips through JSON.
 
 ## libs/messaging-support (Spring Boot auto-configuration)
 ### Outbox

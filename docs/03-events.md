@@ -2,6 +2,7 @@
 
 All records live in `libs/event-contracts` under `com.quickcart.contracts`.
 Changing a payload = bump `version` and stay backward compatible (add fields only; consumers ignore unknown fields).
+Added fields must be nullable reference types: Jackson 3 rejects a message that lacks a primitive field.
 
 ## Envelope
 Every Kafka message value is an `EventEnvelope`:
@@ -67,9 +68,9 @@ record StockCommitted(UUID orderId) {}
 record ReservationExpired(UUID orderId) {}                // emitted by expiry job
 
 // payment.events
-record PaymentAuthorized(UUID orderId, UUID paymentId, long amountMinor) {}
+record PaymentAuthorized(UUID orderId, UUID paymentId, long amountMinor, String currency) {}
 record PaymentAuthorizationFailed(UUID orderId, String reason) {}   // DECLINED, PSP_UNAVAILABLE, ...
-record PaymentCaptured(UUID orderId, UUID paymentId, long amountMinor) {}
+record PaymentCaptured(UUID orderId, UUID paymentId, long amountMinor, String currency) {}
 record PaymentVoided(UUID orderId, UUID paymentId) {}
 
 // dispatch.events

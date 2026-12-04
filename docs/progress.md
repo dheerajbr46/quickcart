@@ -5,7 +5,7 @@ Claude Code: update this file at the end of every task (check the box, add a one
 ## Phase 0 — Foundation
 - [x] 0.1 Maven parent + module skeletons — 2026-12-04: 10 modules, Boot 4.2.0, Cloud 2026.0.0; 8 context tests pass.
 - [x] 0.2 docker-compose, Postgres init, Makefile, env, gitignore — 2026-12-04: pinned images, healthchecks, per-service DB isolation, `make psql-<db>`, added rider.locations.DLT.
-- [ ] 0.3 event-contracts
+- [x] 0.3 event-contracts — 2026-12-04: 26 message types, registry, topics, envelope factory; 62 tests.
 - [ ] 0.4 messaging-support (outbox, relay, idempotent consumer)
 - [ ] 0.5 CI + README skeleton
 
@@ -52,4 +52,5 @@ Claude Code: update this file at the end of every task (check the box, add a one
 
 ## Notes / decisions log
 - 2026-12-04: Spring Boot 4.2.0 + Spring Cloud 2026.0.0, Testcontainers 2.0.5, Java 21. Boot 4 uses Jackson 3 (`tools.jackson`).
+- 2026-12-04: added `currency` to PaymentAuthorized/PaymentCaptured so every amount carries its ISO currency (CLAUDE.md money rule).
 - 2026-12-04: local Postgres is published on host port 5442 (5432/5433 taken by local installs).
