@@ -1,0 +1,20 @@
+# Private
+interview-notes/
+.env
+
+# Build
+target/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+otel/
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Logs / load test output
+*.log
+load-tests/out/

@@ -1,0 +1,72 @@
+# 04 — Order Saga (orchestrated by order-service)
+
+## States
+```mermaid
+stateDiagram-v2
+  [*] --> PENDING
+  PENDING --> STOCK_RESERVED: StockReserved
+  PENDING --> CANCELLED: StockReservationFailed / timeout
+  STOCK_RESERVED --> CONFIRMED: PaymentAuthorized (+ConfirmReservation)
+  STOCK_RESERVED --> CANCELLING: PaymentAuthorizationFailed / timeout
+  CONFIRMED --> RIDER_ASSIGNED: RiderAssigned
+  CONFIRMED --> CANCELLING: RiderAssignmentFailed / timeout
+  RIDER_ASSIGNED --> PICKED_UP: OrderPickedUp (+CommitStock, +CapturePayment)
+  PICKED_UP --> DELIVERED: OrderDelivered
+  CANCELLING --> CANCELLED: all compensations acknowledged
+  DELIVERED --> [*]
+  CANCELLED --> [*]
+```
+`CONFIRMED` is customer-visible: stock held + payment authorized.
+No cancellation after `RIDER_ASSIGNED` in v1 (customer cancel is a stretch goal).
+
+## Step table
+| From | Send | Expect | Timeout (configurable) | On failure/timeout |
+|---|---|---|---|---|
+| PENDING | ReserveStock(holdSeconds=300) | StockReserved | 10s | CANCELLED (send ReleaseStock defensively) |
+| STOCK_RESERVED | AuthorizePayment | PaymentAuthorized | 45s | CANCELLING: VoidPayment + ReleaseStock |
+| CONFIRMED | AssignRider | RiderAssigned | 10 min | CANCELLING: CancelAssignment + VoidPayment + ReleaseStock |
+| RIDER_ASSIGNED | — (wait for rider) | OrderPickedUp | 30 min | alert only (metric + log), no auto-cancel |
+| PICKED_UP | CommitStock, CapturePayment | OrderDelivered | 60 min | alert only |
+
+## Persistence
+```sql
+orders(id uuid pk, customer_id text, store_id uuid, status text, total_minor bigint, currency text,
+       items jsonb, dropoff_lat double precision, dropoff_lng double precision,
+       payment_method_token text, cancel_reason text, rider_id uuid,
+       idempotency_key text unique, request_hash text, version bigint, created_at, updated_at)
+
+saga_instance(order_id uuid pk, current_step text, step_deadline timestamptz,
+              pending_compensations text[],  -- e.g. {VOID_PAYMENT, RELEASE_STOCK}
+              version bigint, updated_at timestamptz)
+create index on saga_instance(step_deadline) where step_deadline is not null;
+
+order_status_history(id bigserial, order_id uuid, from_status text, to_status text, reason text, at timestamptz)
+```
+
+## Orchestrator rules
+1. **One transaction per reply:** load order + saga with optimistic lock → validate transition →
+   update state → write next command(s) + `OrderStatusChanged` to outbox → mark event processed.
+2. **Timeout scanner:** `@Scheduled(fixedDelay = 1s)` selects
+   `saga_instance where step_deadline < now() for update skip locked limit 100` and triggers
+   the timeout path. Safe with multiple order-service instances.
+3. **Late replies:** a reply that doesn't match the current step is NOT an error:
+   - `PaymentAuthorized` arriving while CANCELLING/CANCELLED → send `VoidPayment` (money must never be stuck).
+   - `StockReserved` while CANCELLED → send `ReleaseStock`.
+   - `RiderAssigned` while CANCELLING/CANCELLED → send `CancelAssignment`.
+   - `ReservationExpired` while CONFIRMED (payment took longer than the hold) → CANCELLING: VoidPayment
+     (+ CancelAssignment if already sent). Stock is already released by inventory.
+   - `ReservationConfirmed`, `StockCommitted`, `PaymentCaptured` are acks: record them, no state change.
+   - Anything else stale → log at WARN with metric `quickcart.saga.stale_reply`, ignore.
+4. **Compensation tracking:** CANCELLING keeps a set of pending compensations; each ack
+   (`PaymentVoided`, `StockReleased`, `AssignmentCancelled`) removes one; empty set → CANCELLED.
+5. Compensation commands are idempotent on the participant side and always acknowledged.
+6. Metrics: `quickcart.saga.duration{outcome}`, `quickcart.orders.status{status}` counter,
+   `quickcart.saga.timeouts{step}`.
+
+## API
+- `POST /orders` → body `{customerId (from JWT), dropoff:{lat,lng}, items:[{sku,quantity}], paymentMethodToken}`
+  1. Idempotency: lookup by `Idempotency-Key`; if exists with same `request_hash` return the stored order; different hash → 422.
+  2. Resolve store: call inventory `GET /stores/nearest?lat&lng` (sync, with timeout + circuit breaker). No store → 422 `NO_STORE_IN_RANGE`.
+  3. Price: call inventory `GET /stores/{id}/prices?skus=` (sync) → compute subtotal + delivery fee (flat ₹25 in config).
+  4. Persist order PENDING + saga + outbox `ReserveStock` in one tx. Return `202 {orderId, status}`.
+- `GET /orders/{id}` → order with status history. Customers can only read their own orders.

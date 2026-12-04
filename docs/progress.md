@@ -1,0 +1,54 @@
+# Progress
+
+Claude Code: update this file at the end of every task (check the box, add a one-line note + date).
+
+## Phase 0 — Foundation
+- [ ] 0.1 Maven parent + module skeletons
+- [ ] 0.2 docker-compose, Postgres init, Makefile, env, gitignore
+- [ ] 0.3 event-contracts
+- [ ] 0.4 messaging-support (outbox, relay, idempotent consumer)
+- [ ] 0.5 CI + README skeleton
+
+## Phase 1 — Happy path
+- [ ] 1.1 inventory: schema, seed, read APIs
+- [ ] 1.2 inventory: reservation commands + expiry + concurrency ITs
+- [ ] 1.3 order: domain state machine
+- [ ] 1.4 order: API + idempotency + inventory client
+- [ ] 1.5 order: saga orchestrator
+- [ ] 1.6 mock-psp
+- [ ] 1.7 payment: authorize/capture/void + ledger
+- [ ] 1.8 dispatch: matching + rider APIs
+- [ ] 1.9 rider-simulator
+- [ ] 1.10 e2e smoke
+
+## Phase 2 — Failure handling
+- [ ] 2.1 timeouts + compensation tracking
+- [ ] 2.2 late replies
+- [ ] 2.3 payment resilience + AUTH_UNKNOWN
+- [ ] 2.4 mock-psp chaos knobs
+- [ ] 2.5 dispatch failures
+- [ ] 2.6 DLT handling
+- [ ] 2.7 invariant checker
+
+## Phase 3 — Edge & real-time
+- [ ] 3.1 gateway
+- [ ] 3.2 Keycloak + resource servers
+- [ ] 3.3 tracking-service
+- [ ] 3.4 tracking page
+- [ ] 3.5 reconciliation
+
+## Phase 4 — Prove it
+- [ ] 4.1 tracing
+- [ ] 4.2 metrics + dashboard
+- [ ] 4.3 images + apps profile
+- [ ] 4.4 load tests + results.md
+- [ ] 4.5 chaos C1–C6
+
+## Phase 5 — Kubernetes (optional)
+- [ ] 5.1 Helm + kind
+- [ ] 5.2 Strimzi + CNPG
+- [ ] 5.3 HPA demo
+- [ ] 5.4 README + LinkedIn
+
+## Notes / decisions log
+- 
