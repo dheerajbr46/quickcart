@@ -4,7 +4,7 @@ Claude Code: update this file at the end of every task (check the box, add a one
 
 ## Phase 0 — Foundation
 - [x] 0.1 Maven parent + module skeletons — 2026-12-04: 10 modules, Boot 4.2.0, Cloud 2026.0.0; 8 context tests pass.
-- [ ] 0.2 docker-compose, Postgres init, Makefile, env, gitignore
+- [x] 0.2 docker-compose, Postgres init, Makefile, env, gitignore — 2026-12-04: pinned images, healthchecks, per-service DB isolation, `make psql-<db>`, added rider.locations.DLT.
 - [ ] 0.3 event-contracts
 - [ ] 0.4 messaging-support (outbox, relay, idempotent consumer)
 - [ ] 0.5 CI + README skeleton

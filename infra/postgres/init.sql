@@ -9,3 +9,9 @@ CREATE DATABASE order_db     OWNER order_svc;
 CREATE DATABASE inventory_db OWNER inventory_svc;
 CREATE DATABASE payment_db   OWNER payment_svc;
 CREATE DATABASE dispatch_db  OWNER dispatch_svc;
+
+-- By default every role may connect to every database. Remove that so a service can only reach its own.
+REVOKE CONNECT ON DATABASE order_db     FROM PUBLIC;
+REVOKE CONNECT ON DATABASE inventory_db FROM PUBLIC;
+REVOKE CONNECT ON DATABASE payment_db   FROM PUBLIC;
+REVOKE CONNECT ON DATABASE dispatch_db  FROM PUBLIC;
