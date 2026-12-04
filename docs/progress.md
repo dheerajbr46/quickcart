@@ -3,7 +3,7 @@
 Claude Code: update this file at the end of every task (check the box, add a one-line note + date).
 
 ## Phase 0 — Foundation
-- [ ] 0.1 Maven parent + module skeletons
+- [x] 0.1 Maven parent + module skeletons — 2026-12-04: 10 modules, Boot 4.2.0, Cloud 2026.0.0; 8 context tests pass.
 - [ ] 0.2 docker-compose, Postgres init, Makefile, env, gitignore
 - [ ] 0.3 event-contracts
 - [ ] 0.4 messaging-support (outbox, relay, idempotent consumer)
@@ -51,4 +51,5 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [ ] 5.4 README + LinkedIn
 
 ## Notes / decisions log
-- 
+- 2026-12-04: Spring Boot 4.2.0 + Spring Cloud 2026.0.0, Testcontainers 2.0.5, Java 21. Boot 4 uses Jackson 3 (`tools.jackson`).
+- 2026-12-04: local Postgres is published on host port 5442 (5432/5433 taken by local installs).
