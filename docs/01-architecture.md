@@ -88,7 +88,7 @@ Failure paths and compensations: see `04-order-saga.md`.
 | mock-psp / rider-simulator | 8090 / 8091 |
 | Kafka (host) | 9092 |
 | Kafka UI | 8089 |
-| Postgres | 5432 |
+| Postgres (host; 5432 inside the compose network) | 5442 |
 | Redis | 6379 |
 | Keycloak | 8180 |
 | Grafana (otel-lgtm) / OTLP gRPC / OTLP HTTP | 3000 / 4317 / 4318 |

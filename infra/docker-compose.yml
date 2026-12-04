@@ -56,7 +56,7 @@ services:
 
   postgres:
     image: postgres:16
-    ports: ["5432:5432"]
+    ports: ["5442:5432"]   # host 5442: 5432/5433 are common for local installs
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-quickcart}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quickcart}
