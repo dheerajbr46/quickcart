@@ -104,6 +104,19 @@ class MockPspIT {
     }
 
     @Test
+    void lookup_acceptsTheKeyPercentEncoded_asPaymentServiceSendsIt() {
+        String key = UUID.randomUUID() + ":AUTHORIZE";
+        post("/v1/authorizations", key, Map.of("amountMinor", 700, "currency", "INR", "token", "tok_visa"));
+
+        // payment-service expands the key as a URI variable, which encodes ':' as %3A.
+        java.net.URI encoded = java.net.URI.create("http://127.0.0.1:" + port + "/v1/authorizations/" + key.replace(":", "%3A"));
+        Response response = http.get().uri(encoded).exchange((request, r) -> parse(r));
+
+        assertThat(response.status()).isEqualTo(200);
+        assertThat(response.body().get("idempotencyKey").asString()).isEqualTo(key);
+    }
+
+    @Test
     void declineToken_isDeclined() {
         String reference = authorize("tok_decline");
 
@@ -143,7 +156,9 @@ class MockPspIT {
         String key = UUID.randomUUID() + ":AUTHORIZE";
 
         assertThat(post("/v1/authorizations", key, Map.of("amountMinor", 1, "currency", "INR", "token", "t")).status()).isEqualTo(500);
-        assertThat(get("/v1/authorizations/" + key).status()).isEqualTo(404);
+        Response missing = get("/v1/authorizations/" + key);
+        assertThat(missing.status()).isEqualTo(404);
+        assertThat(missing.body().get("code").asString()).isEqualTo("AUTHORIZATION_NOT_FOUND");
     }
 
     @Test
@@ -156,6 +171,40 @@ class MockPspIT {
 
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isGreaterThanOrEqualTo(Duration.ofMillis(300));
         assertThat(get("/v1/authorizations/" + key).status()).isEqualTo(200);
+    }
+
+    @Test
+    void declineRate_declinesAValidCard() {
+        chaos.update(new PspProperties.Chaos(1, 0, 0, 0, 0, 0, 50, 0));
+
+        String reference = authorize("tok_visa");
+
+        awaitWebhook(reference, "AUTHORIZATION_DECLINED");
+    }
+
+    @Test
+    void latency_delaysEveryRequest() {
+        chaos.update(new PspProperties.Chaos(0, 0, 0, 300, 300, 0, 50, 0));
+        long started = System.nanoTime();
+
+        get("/v1/authorizations/" + UUID.randomUUID() + ":AUTHORIZE");
+        authorize("tok_visa");
+
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isGreaterThanOrEqualTo(Duration.ofMillis(300));
+    }
+
+    @Test
+    void dropSettlementRate_leavesCapturedItemsOutOfTheSettlement() {
+        String reference = authorize("tok_visa");
+        awaitWebhook(reference, "AUTHORIZATION_SUCCEEDED");
+        post("/v1/captures", null, Map.of("pspReference", reference));
+        awaitWebhook(reference, "CAPTURE_SUCCEEDED");
+        String today = "/v1/settlements?date=" + LocalDate.now(ZoneOffset.UTC);
+        assertThat(get(today).body().valueStream().map(item -> item.get("pspReference").asString())).contains(reference);
+
+        chaos.update(new PspProperties.Chaos(0, 0, 0, 0, 0, 0, 50, 1));
+
+        assertThat(get(today).body().valueStream().map(item -> item.get("pspReference").asString())).doesNotContain(reference);
     }
 
     @Test

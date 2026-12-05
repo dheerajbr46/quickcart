@@ -17,7 +17,8 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(PspController.NotFoundException.class)
     ProblemDetail notFound(PspController.NotFoundException e) {
-        return problem(HttpStatus.NOT_FOUND, "NOT_FOUND", e.getMessage());
+        // A specific code: a generic 404 (wrong URL) must never be read as "the PSP has no such authorization".
+        return problem(HttpStatus.NOT_FOUND, "AUTHORIZATION_NOT_FOUND", e.getMessage());
     }
 
     @ExceptionHandler(PspController.IdempotencyKeyReusedException.class)

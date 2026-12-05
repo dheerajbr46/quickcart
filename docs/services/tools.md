@@ -21,7 +21,10 @@ Chaos settings (config + runtime): `declineRate` (default 0.05; token `tok_decli
 
 ### Implementation notes (task 1.6)
 - Chaos knobs are wired (config `quickcart.psp.chaos.*` + `GET/POST /admin/chaos`) but all default to 0;
-  demo/chaos profiles raise them (Phase 4). Rates are validated (0..1).
+  demo/chaos profiles raise them (Phase 4). Rates are validated (0..1). Each knob has a `MockPspIT` test
+  (task 2.4): decline rate, error rate (500, not processed), timeout rate (slow, *still processed*), latency,
+  duplicate webhooks, settlement drops.
+- Unknown authorization/reference → 404 with code `AUTHORIZATION_NOT_FOUND` (payment-service only trusts that code).
 - `errorRate` fails **before** processing (a retry is the only copy); `timeoutRate` sleeps **after** processing
   (the client times out though the PSP did the work → AUTH_UNKNOWN in payment-service).
 - Same `Idempotency-Key` + same body → same `pspReference`; same key + different body → 422.
