@@ -305,6 +305,7 @@ class OrderApiIT {
         assertThat(own.body().get("totalMinor").asLong()).isEqualTo(9900 + 2500);
         assertThat(own.body().get("items").get(0).get("unitPriceMinor").asLong()).isEqualTo(9900);
         assertThat(own.body().get("history").get(0).get("toStatus").asString()).isEqualTo("PENDING");
+        assertThat(own.body().get("pickup").get("lat").asDouble()).isEqualTo(FakeInventory.STORE_LAT);   // store, for the map
         assertThat(other.status()).isEqualTo(404);
         assertThat(other.code()).isEqualTo("ORDER_NOT_FOUND");
         assertThat(missing.status()).isEqualTo(404);

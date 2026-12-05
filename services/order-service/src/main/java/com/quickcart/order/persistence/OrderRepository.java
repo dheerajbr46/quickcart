@@ -150,7 +150,8 @@ public class OrderRepository {
                 rs.getObject("id", UUID.class), rs.getString("customer_id"), rs.getObject("store_id", UUID.class),
                 rs.getString("status"), MessagingJson.MAPPER.readValue(rs.getString("items"), ITEMS),
                 rs.getLong("items_subtotal_minor"), rs.getLong("delivery_fee_minor"), rs.getLong("total_minor"),
-                rs.getString("currency"), new GeoPoint(rs.getDouble("dropoff_lat"), rs.getDouble("dropoff_lng")),
+                rs.getString("currency"), new GeoPoint(rs.getDouble("pickup_lat"), rs.getDouble("pickup_lng")),
+                new GeoPoint(rs.getDouble("dropoff_lat"), rs.getDouble("dropoff_lng")),
                 rs.getObject("rider_id", UUID.class), rs.getString("cancel_reason"),
                 rs.getObject("created_at", OffsetDateTime.class).toInstant(),
                 rs.getObject("updated_at", OffsetDateTime.class).toInstant(), history(orderId)), orderId)
@@ -216,7 +217,7 @@ public class OrderRepository {
     }
 
     public record OrderView(UUID id, String customerId, UUID storeId, String status, List<PricedItem> items,
-            long itemsSubtotalMinor, long deliveryFeeMinor, long totalMinor, String currency, GeoPoint dropoff,
+            long itemsSubtotalMinor, long deliveryFeeMinor, long totalMinor, String currency, GeoPoint pickup, GeoPoint dropoff,
             UUID riderId, String cancelReason, Instant createdAt, Instant updatedAt, List<HistoryEntry> history) {
     }
 }
