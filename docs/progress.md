@@ -7,7 +7,7 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [x] 0.2 docker-compose, Postgres init, Makefile, env, gitignore — 2026-12-04: pinned images, healthchecks, per-service DB isolation, `make psql-<db>`, added rider.locations.DLT.
 - [x] 0.3 event-contracts — 2026-12-04: 26 message types, registry, topics, envelope factory; 62 tests.
 - [x] 0.4 messaging-support (outbox, relay, idempotent consumer) — 2026-12-04: key-bucket relay (ADR-0007), idempotent handler, Kafka defaults + DLT, MDC, trace propagation; 20 unit + 14 integration tests.
-- [ ] 0.5 CI + README skeleton
+- [x] 0.5 CI + README skeleton — 2026-12-04: GitHub Actions (JDK 21, Maven cache, verify, test reports); README with placeholder badge owner.
 
 ## Phase 1 — Happy path
 - [ ] 1.1 inventory: schema, seed, read APIs
