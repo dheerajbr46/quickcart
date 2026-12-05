@@ -24,6 +24,9 @@ spring:
             connect-timeout: 1000
             response-timeout: 10s
           globalcors:
+            # Preflights (OPTIONS) must get CORS headers even when no route matches them: the track route only
+            # matches GET, so its preflight would otherwise fail in the browser (bug-log B30).
+            add-to-simple-url-handler-mapping: true
             cors-configurations:
               '[/api/**]':
                 allowed-origins: ${quickcart.gateway.web-origin}

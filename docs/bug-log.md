@@ -38,6 +38,8 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 | B26 | 2.3 | test | Resolver ITs all "PSP unavailable": stubs expected `:` but the client sent `%3A` | stubs accept both; mock-psp test proves it decodes `%3A` |
 | B27 | 2.7 | data (found by the checker) | A CAPTURED payment with no order in the dev database | left by the 1.7 manual check; kept (ledger is append-only); explained, not hidden |
 | B28 | 3.2 | infra | Keycloak answered every token request from the host with `HTTPS required` | realm `sslRequired: none` (local realm only), smoke logs in on every run |
+| B29 | 1.8 → 3.3 | messaging (latent) | `@KafkaListener(id=…)` made the listener id the **consumer group**: dispatch's pings ran in group `rider-locations` | `idIsGroup = false`; ITs assert every container's group is the service name |
+| B30 | 3.4 | gateway | Browser CORS preflight for `/api/track/**` failed: the route matches GET only, so OPTIONS matched no route | `globalcors.add-to-simple-url-handler-mapping`; `GatewayIT` preflight test (fails without it) |
 
 ## Details
 
@@ -199,6 +201,28 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
   behind a TLS-terminating ingress. Two related traps avoided up front: Keycloak 24+ refuses a direct grant for
   users without email/first/last name ("Account is not fully set up"), so the generator sets them; and the realm
   import is `IGNORE_EXISTING`, so a changed realm file needs the container recreated.
+
+### B29 — A listener id silently became the consumer group (latent since 1.8, found in 3.3)
+- **Symptom:** a new tracking IT waited 30s for a dispatch event; the log showed `groupId=tracking-dispatch`.
+  `kafka-consumer-groups --list` on the dev broker then showed dispatch's location consumer in group
+  `rider-locations`, not `dispatch-service`.
+- **Root cause:** Spring Kafka uses `@KafkaListener(id)` as `group.id` unless `idIsGroup = false`, overriding the
+  service-wide group the lib sets. It worked, but broke the "group = service name" convention, and two services
+  using the same listener id would have shared a group and each received only part of the stream, silently.
+- **Fix:** `idIsGroup = false` on every listener with an id. Regression guard: `DispatchIT` and `TrackingIT` assert
+  every listener container's group id. Side effect on existing environments: dispatch's `dispatch-service` group
+  starts reading `rider.locations` from the earliest retained ping (≤ 1h), a short burst of stale positions that
+  the next ping overwrites.
+
+### B30 — The tracking page could not open its stream: CORS preflight failed (3.4, gateway)
+- **Symptom:** in the browser (Playwright), `fetch('/api/track/…')` failed: "No 'Access-Control-Allow-Origin'
+  header" on the preflight. The API calls to `/api/orders` worked.
+- **Root cause:** the request has an `Authorization` header, so the browser sends `OPTIONS` first. Gateway CORS is
+  applied by route matching; the track route has `Method=GET`, so the OPTIONS request matched no route and got no
+  CORS headers. `/api/orders` only worked because its read route has no method predicate. `GatewayIT` tested a
+  preflight on `/api/orders` only.
+- **Fix:** `globalcors.add-to-simple-url-handler-mapping: true`; `GatewayIT` now preflights the track route (fails
+  without the setting, verified). Lesson: drive the real client (a browser) at least once; curl does not do CORS.
 
 ## Known limitations (deliberate, tracked)
 - A rider who declined or let an offer expire is never re-offered that order; if every nearby rider passes, the order waits for new riders until the 10-minute search deadline, then fails and is cancelled.

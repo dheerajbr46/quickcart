@@ -267,6 +267,11 @@ class GatewayIT {
                 "Access-Control-Request-Method", "POST", "Access-Control-Request-Headers", "authorization,content-type");
         assertThat(allowed.statusCode()).isEqualTo(200);
         assertThat(allowed.headers().firstValue("Access-Control-Allow-Origin")).hasValue("http://localhost:8085");
+        // The track route matches GET only; its preflight must still be answered (B30, found in the browser).
+        HttpResponse<String> track = send("OPTIONS", "/api/track/o-1", null, null, "Origin", "http://localhost:8085",
+                "Access-Control-Request-Method", "GET", "Access-Control-Request-Headers", "authorization");
+        assertThat(track.statusCode()).isEqualTo(200);
+        assertThat(track.headers().firstValue("Access-Control-Allow-Origin")).hasValue("http://localhost:8085");
         HttpResponse<String> denied = send("OPTIONS", "/api/orders", null, null, "Origin", "http://evil.example",
                 "Access-Control-Request-Method", "POST");
         assertThat(denied.statusCode()).isEqualTo(403);
