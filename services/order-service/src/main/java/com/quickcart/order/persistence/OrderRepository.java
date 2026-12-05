@@ -91,7 +91,8 @@ public class OrderRepository {
                 select o.*, s.current_step, s.step_deadline, s.pending_compensations
                   from orders o join saga_instance s on s.order_id = o.id
                  where o.id = ?
-                """, (rs, n) -> new VersionedOrder(restore(rs), rs.getLong("version")), orderId).stream().findFirst();
+                """, (rs, n) -> new VersionedOrder(restore(rs), rs.getLong("version"),
+                rs.getObject("created_at", OffsetDateTime.class).toInstant()), orderId).stream().findFirst();
     }
 
     /** Saves a changed order; fails if someone else saved it since it was loaded. */
@@ -172,7 +173,7 @@ public class OrderRepository {
     public record IdempotencyRecord(UUID orderId, String requestHash, OrderStatus status) {
     }
 
-    public record VersionedOrder(Order order, long version) {
+    public record VersionedOrder(Order order, long version, Instant createdAt) {
     }
 
     public record HistoryEntry(String fromStatus, String toStatus, String reason, Instant at) {

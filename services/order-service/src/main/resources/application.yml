@@ -8,6 +8,9 @@ spring:
     default: local
   flyway:
     locations: classpath:db/migration,classpath:db/messaging
+  kafka:
+    listener:
+      concurrency: 3      # reply topics have 6 partitions each
 
 management:
   endpoints:

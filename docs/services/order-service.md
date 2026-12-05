@@ -34,6 +34,18 @@ Accept orders, own order lifecycle, orchestrate the saga. Full saga rules: `docs
 - `GET /orders/{id}` answers 404 for another customer's order (ids cannot be probed).
 - `customerId` comes from header `X-Customer-Id` until Phase 3 (JWT).
 
+## Implementation decisions (task 1.5)
+- One listener on `inventory.events`, `payment.events`, `dispatch.events` → `OrderSagaOrchestrator.onReply`, inside
+  `IdempotentHandler` (dedupe row + load + decide + save + outbox in one transaction).
+- **Every reply bumps `orders.version`, even an ack or a stale reply.** Replies for one order arrive on three
+  topics, so they can be processed concurrently; this makes each decision use the latest committed state. The
+  loser of a race gets `OptimisticLockingFailureException`, rolls back and is redelivered (retryable in the
+  `DefaultErrorHandler`). Verified: three compensation acks in parallel always end CANCELLED; removing the version
+  check loses an ack in the first round.
+- A reply for an unknown order is logged and counted (`quickcart.saga.unknown_order`), not retried.
+- Metrics: `quickcart.orders.status{status}`, `quickcart.saga.duration{outcome}`, `quickcart.saga.stale_reply{type,status}`,
+  `quickcart.saga.late_reply{type}`, `quickcart.saga.duplicate_reply{type}`.
+
 ## Security
 - `customerId` comes from the JWT `sub` claim (gateway forwards the token; service validates as resource server).
 - Customers only see their own orders; role `ops` sees all.

@@ -41,6 +41,21 @@ public class TestInfrastructure {
     }
 
     @Bean
+    NewTopic inventoryEvents() {
+        return new NewTopic(Topics.INVENTORY_EVENTS, 6, (short) 1);
+    }
+
+    @Bean
+    NewTopic paymentEvents() {
+        return new NewTopic(Topics.PAYMENT_EVENTS, 6, (short) 1);
+    }
+
+    @Bean
+    NewTopic dispatchEvents() {
+        return new NewTopic(Topics.DISPATCH_EVENTS, 6, (short) 1);
+    }
+
+    @Bean
     NewTopic orderEvents() {
         return new NewTopic(Topics.ORDER_EVENTS, 6, (short) 1);
     }

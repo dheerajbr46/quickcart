@@ -14,7 +14,7 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [x] 1.2 inventory: reservation commands + expiry + concurrency ITs — 2026-12-04: conditional UPDATE, SKU lock order, expiry job, all spec ITs + Kafka round trip; mutants (read-check-write, unsorted) caught.
 - [x] 1.3 order: domain state machine — 2026-12-04: pure Order.apply/onTimeout → Transition; 47 unit tests (full table, late replies, absorbing terminals); 4 mutants caught. Saga doc clarified: ReservationExpired in RIDER_ASSIGNED cancels; stale replies never throw.
 - [x] 1.4 order: API + idempotency + inventory client — 2026-12-04: per-customer idempotency (ADR-0008), Resilience4j retry+breaker, 14 ITs over a real HTTP fake; E2E smoke against real inventory found the offset-reset bug.
-- [ ] 1.5 order: saga orchestrator
+- [x] 1.5 order: saga orchestrator — 2026-12-04: orchestrator + reply listener; ITs: happy path → DELIVERED, decline → CANCELLED, duplicate, re-emit, late auth, racing compensation acks (mutant caught).
 - [ ] 1.6 mock-psp
 - [ ] 1.7 payment: authorize/capture/void + ledger
 - [ ] 1.8 dispatch: matching + rider APIs
