@@ -38,7 +38,7 @@ Shared code goes in `libs/`, never copy-pasted between services.
 
 ## Messaging
 - Producers: write to `outbox` table in the same transaction as the state change. Relay publishes.
-- Consumers: `@KafkaListener` → `IdempotentHandler.handle(envelope, tx -> ...)` which inserts
+- Consumers: `@KafkaListener` → `IdempotentHandler.handle(envelope, () -> ...)` which inserts
   `event_id` into `processed_events` and runs the handler in ONE transaction; duplicate → skip.
 - Consumer error handling: `DefaultErrorHandler` with exponential backoff (3 attempts), then publish
   to `<topic>.DLT`. Non-retryable exceptions (deserialization, validation) go straight to DLT.

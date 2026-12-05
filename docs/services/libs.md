@@ -9,42 +9,56 @@
 
 ## libs/messaging-support (Spring Boot auto-configuration)
 ### Outbox
+Schema ships as `classpath:db/messaging/V0_1__messaging.sql`; each service sets
+`spring.flyway.locations: classpath:db/migration,classpath:db/messaging`.
 ```sql
 create table outbox (
   id uuid primary key,              -- = eventId
+  seq bigint generated always as identity,   -- publish order (created_at is equal within a tx)
   topic text not null, message_key text not null,
+  bucket smallint not null,         -- floorMod(message_key.hashCode(), buckets)
   event_type text not null, payload jsonb not null,   -- full envelope
-  headers jsonb,                    -- incl. traceparent captured at write time
+  headers jsonb,                    -- W3C traceparent captured at write time
   created_at timestamptz not null default now(),
   published_at timestamptz
 );
-create index outbox_unpublished on outbox(created_at) where published_at is null;
+create index outbox_unpublished on outbox(bucket, seq) where published_at is null;
 ```
-- `OutboxWriter.append(topic, key, payload, correlationId, causationId)` — `@Transactional(propagation = MANDATORY)`
-  so it fails fast if called outside a transaction.
-- `OutboxRelay` — `@Scheduled(fixedDelay = 100ms)`:
-  ```sql
-  select * from outbox where published_at is null order by created_at limit 200 for update skip locked
-  ```
-  send each with `kafkaTemplate.send(...).get(timeout)` (preserve per-key order: send sequentially),
-  then `update outbox set published_at = now() where id = any(:ids)`. All inside one DB tx.
-  Crash after send but before update → duplicate publish → consumers dedupe on eventId (by design).
-- Cleanup job: delete published rows older than 3 days.
-- Metrics: `quickcart.outbox.lag` (age of oldest unpublished), `quickcart.outbox.published`.
-- Trace propagation: capture current `traceparent` into `headers` at append time and restore it as
-  Kafka header on send, so traces connect across the async hop.
+- `OutboxWriter.append(topic, key, payload, correlationId, causationId)` returns the envelope. Requires an
+  active transaction (same contract as `propagation = MANDATORY`, checked explicitly so no proxy is needed).
+- `OutboxRelay` (ADR-0007), every 100ms on its own threads (no `@EnableScheduling` needed). For each bucket,
+  in one DB tx: `pg_try_advisory_xact_lock(ns, bucket)` (skip the bucket if another relay holds it) →
+  `select ... where published_at is null and bucket = ? order by seq limit 200` → send each sequentially with
+  `send(...).get(timeout)`, stop at the first failure → `update outbox set published_at = now() where id = any(:ids)`.
+  Keeps passing while rows remain. Own producer: `acks=all`, idempotence, `linger.ms=0`.
+  Crash after send but before commit → duplicate publish → consumers dedupe on eventId (by design).
+- Cleanup job (hourly): delete published rows older than 3 days, in batches.
+- Metrics: `quickcart.outbox.lag` (age of oldest unpublished, seconds), `quickcart.outbox.published`.
+- Trace propagation: capture the current W3C context into `headers` at append time; the relay makes it
+  current again before sending, so the OTel agent's producer span joins the original trace.
+- Config `quickcart.messaging.*`: `outbox.buckets` (8, same on every instance), `relay.enabled|interval|batch-size|
+  send-timeout|threads`, `cleanup.enabled|interval|outbox-retention|processed-events-retention`.
 
 ### Idempotent consumer
 ```sql
 create table processed_events (event_id uuid primary key, processed_at timestamptz not null default now());
 ```
 `IdempotentHandler.handle(EventEnvelope env, Runnable work)`: in one tx: `insert ... on conflict do nothing`;
-0 rows → duplicate → return; else run work. Cleanup rows older than 14 days.
+0 rows → duplicate → return; else run work. Cleanup rows older than 14 days
+(must exceed Kafka retention, 7 days, or a redelivery could outlive its dedupe row). Concurrent deliveries
+of one event are safe: the second insert waits on the first transaction's uncommitted key.
 
 ### Kafka defaults
-Auto-config for producer (`acks=all`, idempotence), consumer (manual ack, read_committed), `DefaultErrorHandler`
-with `DeadLetterPublishingRecoverer`, JSON envelope (de)serializer, MDC population (`orderId`, `correlationId`, `eventType`).
+Customizes Boot's factories (so `@ServiceConnection` keeps working): producer `acks=all` + idempotence;
+consumer `enable.auto.commit=false` (container commits after the listener), `read_committed`, group id =
+`spring.application.name` unless set, value = `ErrorHandlingDeserializer` → `EnvelopeDeserializer` (envelope without
+eventId/eventType/aggregateId/payload is rejected). `DefaultErrorHandler`: 3 attempts (200ms, 400ms backoff), then
+`<topic>.DLT` via `DeadLetterPublishingRecoverer` (partition chosen by Kafka; DLTs have 1 partition). Not retried:
+deserialization errors, `UnknownEventTypeException`, Jackson errors. MDC: `eventId`, `eventType`, `correlationId`,
+and `orderId` (`riderId` on `rider.locations`). Wire JSON uses a fixed mapper, independent of service Jackson config.
+Services without a DataSource (tracking-service) get these defaults but no outbox beans.
 
 ### Tests
-Testcontainers IT: write 1,000 outbox rows across 50 keys from concurrent threads, run 2 relays concurrently,
-assert every event published, per-key order preserved, no row published twice by the relays' bookkeeping.
+Testcontainers IT: write 1,000 outbox rows across 50 keys from concurrent threads, run 2 relays concurrently
+(each with its own producer), assert every event published, per-key order preserved, no row published twice
+by the relays' bookkeeping. The original row-lock design fails this test (ADR-0007).

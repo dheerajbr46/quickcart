@@ -1,0 +1,96 @@
+package com.quickcart.messaging.kafka;
+
+import java.time.Clock;
+import java.util.HashMap;
+import java.util.Map;
+
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.kafka.autoconfigure.DefaultKafkaConsumerFactoryCustomizer;
+import org.springframework.boot.kafka.autoconfigure.DefaultKafkaProducerFactoryCustomizer;
+import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.Environment;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.core.ProducerFactory;
+import org.springframework.kafka.listener.CommonErrorHandler;
+import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.kafka.listener.RecordInterceptor;
+import org.springframework.kafka.support.ExponentialBackOffWithMaxRetries;
+import org.springframework.kafka.support.serializer.ErrorHandlingDeserializer;
+
+import com.quickcart.contracts.EnvelopeFactory;
+import com.quickcart.contracts.UnknownEventTypeException;
+import com.quickcart.messaging.Ids;
+import com.quickcart.messaging.MessagingJson;
+import com.quickcart.messaging.MessagingProperties;
+
+import tools.jackson.core.JacksonException;
+
+/**
+ * Kafka defaults for every QuickCart service. Rather than replacing Boot's factories it customizes
+ * them, so connection details (including Testcontainers' {@code @ServiceConnection}) keep working.
+ */
+@AutoConfiguration(afterName = "org.springframework.boot.kafka.autoconfigure.KafkaAutoConfiguration")
+@ConditionalOnClass(KafkaTemplate.class)
+@EnableConfigurationProperties(MessagingProperties.class)
+public class MessagingKafkaAutoConfiguration {
+
+    /** Three delivery attempts in total, then the dead-letter topic. */
+    static final int RETRIES = 2;
+
+    @Bean
+    @ConditionalOnMissingBean
+    EnvelopeFactory envelopeFactory() {
+        return new EnvelopeFactory(MessagingJson.MAPPER, Clock.systemUTC(), Ids::newId);
+    }
+
+    @Bean
+    DefaultKafkaProducerFactoryCustomizer quickcartProducerDefaults() {
+        return factory -> factory.updateConfigs(Map.of(
+                ProducerConfig.ACKS_CONFIG, "all",
+                ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true));
+    }
+
+    @Bean
+    DefaultKafkaConsumerFactoryCustomizer quickcartConsumerDefaults(Environment environment) {
+        return factory -> {
+            Map<String, Object> config = new HashMap<>();
+            config.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);   // the container commits after the listener returns
+            config.put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed");
+            config.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, ErrorHandlingDeserializer.class);
+            config.put(ErrorHandlingDeserializer.VALUE_DESERIALIZER_CLASS, EnvelopeDeserializer.class);
+            if (!factory.getConfigurationProperties().containsKey(ConsumerConfig.GROUP_ID_CONFIG)) {
+                config.put(ConsumerConfig.GROUP_ID_CONFIG, environment.getRequiredProperty("spring.application.name"));
+            }
+            factory.updateConfigs(config);
+        };
+    }
+
+    @Bean
+    DeadLetterPublisher deadLetterPublisher(ProducerFactory<?, ?> producerFactory) {
+        return new DeadLetterPublisher(producerFactory.getConfigurationProperties());
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(CommonErrorHandler.class)
+    DefaultErrorHandler quickcartErrorHandler(DeadLetterPublisher deadLetterPublisher) {
+        ExponentialBackOffWithMaxRetries backOff = new ExponentialBackOffWithMaxRetries(RETRIES);
+        backOff.setInitialInterval(200);
+        backOff.setMultiplier(2.0);
+        backOff.setMaxInterval(2_000);
+        DefaultErrorHandler handler = new DefaultErrorHandler(deadLetterPublisher.recoverer(), backOff);
+        // Deserialization failures are already non-retryable by default. These cannot succeed on retry either.
+        handler.addNotRetryableExceptions(UnknownEventTypeException.class, JacksonException.class);
+        return handler;
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(RecordInterceptor.class)
+    RecordInterceptor<Object, Object> mdcRecordInterceptor() {
+        return new MdcRecordInterceptor();
+    }
+}

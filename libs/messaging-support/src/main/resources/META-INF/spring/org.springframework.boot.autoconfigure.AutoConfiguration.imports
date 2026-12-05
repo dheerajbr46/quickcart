@@ -1,0 +1,2 @@
+com.quickcart.messaging.kafka.MessagingKafkaAutoConfiguration
+com.quickcart.messaging.outbox.MessagingOutboxAutoConfiguration

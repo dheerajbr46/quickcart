@@ -1,5 +1,5 @@
 # ADR-0003: Transactional outbox with polling relay
-Status: Accepted
+Status: Accepted; relay locking amended by ADR-0007
 
 ## Context
 Updating the DB and publishing to Kafka are two systems; doing both directly risks "DB committed, event lost"

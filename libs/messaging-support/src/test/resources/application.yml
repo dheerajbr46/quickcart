@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: messaging-it
+  flyway:
+    locations: classpath:db/messaging
+  datasource:
+    hikari:
+      maximum-pool-size: 20
+  kafka:
+    consumer:
+      auto-offset-reset: earliest
+
+quickcart:
+  messaging:
+    relay:
+      enabled: false   # tests drive the relay directly
+      # Small batches make concurrent relays interleave often, so an ordering bug cannot hide.
+      batch-size: 25

@@ -74,7 +74,7 @@ Failure paths and compensations: see `04-order-saga.md`.
 
 ## Key design decisions (details in ADRs)
 - **Orchestrated saga** in order-service (ADR-0002), not choreography.
-- **Transactional outbox** with a polling relay using `FOR UPDATE SKIP LOCKED` (ADR-0003).
+- **Transactional outbox** with a polling relay; per-key bucket locks keep order across relays (ADR-0003, ADR-0007).
 - **Atomic conditional UPDATE** for stock reservation instead of optimistic locking (ADR-0004).
 - **JSON events + versioned envelope**; Avro/Schema Registry is a documented upgrade path (ADR-0005).
 - **Authorize at confirm, capture at pickup** (ADR-0006).
