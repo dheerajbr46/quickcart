@@ -18,7 +18,7 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [x] 1.6 mock-psp — 2026-12-04: in-memory PSP, idempotent auth/capture/void/settlements, signed retried webhooks, chaos wired (defaults 0); 12 tests.
 - [x] 1.7 payment: authorize/capture/void + ledger — 2026-12-04: commands + PSP client + HMAC webhooks + CAS state machine + ledger (DB-enforced balance, append-only); 27 tests (WireMock) + smoke vs real mock-psp.
 - [x] 1.8 dispatch: matching + rider APIs — 2026-12-04: Redis GEO index + DB claim, offers, accept/decline/pickup/deliver, cancel, retry job; 12 tests; double-booking mutant caught by claim and by a partial unique index.
-- [ ] 1.9 rider-simulator
+- [x] 1.9 rider-simulator — 2026-12-04: pure rider state machine (9 unit tests) + fleet on virtual threads, Kafka pings keyed by riderId, admin count/speed; IT with Kafka + fake dispatch.
 - [ ] 1.10 e2e smoke
 
 ## Phase 2 — Failure handling

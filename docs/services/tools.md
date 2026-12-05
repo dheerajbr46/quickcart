@@ -42,3 +42,23 @@ Each rider is a state machine on a scheduler:
 - ASSIGNED: moves toward store at configured speed (simulation speed multiplier, default 10x), calls pickup,
   moves toward drop-off, calls deliver.
 - `POST /admin/riders?count=` and `/admin/speed?multiplier=` to control demos.
+
+### Implementation notes (task 1.9)
+- No Keycloak yet: calls dispatch-service directly (`quickcart.sim.dispatch-base-url`, default `http://localhost:8084`)
+  with `X-Rider-Id`. Phase 3 switches to the gateway (`/api/...`) with a direct-grant token per rider.
+- Riders 1..N use dispatch's seeded ids; home store = `stores[(N-1) % 3]`, same order as the dispatch seed. Max 30.
+- `SimulatedRider` is a pure state machine (`STARTING → IDLE → DECIDING → TO_STORE → TO_CUSTOMER → IDLE`, plus
+  `RETIRED`) driven by `tick(now, simulation)`; all I/O behind `DispatchApi` / `LocationSink`, so the lifecycle is
+  unit-tested with a fake world and a hand-driven clock. A failed call keeps the state; the next tick retries.
+  4xx means "rejected" (offer expired, order cancelled) → back to IDLE.
+- One scheduler ticks every 500ms; each rider's tick runs on a virtual thread and skips if the previous one is still
+  running, so one slow HTTP call delays one rider only.
+- Pings go straight to Kafka (no outbox: no state behind a ping, the next one supersedes a lost one), key = riderId,
+  every 2s, with `activeOrderId` while riding. Movement = straight line at 20 km/h × multiplier; idle riders wander
+  inside 1 km of home at a quarter speed. Decision delay 1–5s real time (not scaled), accept rate 0.9.
+- Admin: `GET /admin/riders`, `POST /admin/riders?count=` (extra riders finish their order, go offline, leave),
+  `POST /admin/speed?multiplier=` (0 < m ≤ 10000).
+- Gotcha found: declaring a `JsonMapper` @Bean replaced Boot's mapper and silently broke ProblemDetail output
+  (`code` nested under `properties`). The wire mapper is a constant, not a bean.
+- Known limit: if the simulator restarts while dispatch still holds a rider OFFERED/ASSIGNED, `online` gets 409 and
+  that rider waits (retrying) until the assignment ends. Offer expiry (Phase 2) frees OFFERED riders.
