@@ -44,6 +44,19 @@ On `AssignRider`: create assignment SEARCHING (search_deadline = now + 10 min), 
 
 **Offer expiry job** (`SKIP LOCKED`, every 2s): expired OFFERED → rider back to AVAILABLE, log TIMEOUT, assignment SEARCHING, `tryOffer` next.
 
+## Implementation decisions (task 1.8)
+- 30 riders seeded with fixed ids `01954a5e-1000-7000-8000-0000000000NN` (10 per store), all OFFLINE; the
+  simulator uses the same ids. Riders become matchable after `POST /online` **and** a location ping.
+- Two layers stop double-booking: the conditional claim (`… where status = 'AVAILABLE'`) and a partial unique
+  index `assignment(rider_id) where status in (OFFERED, ASSIGNED, PICKED_UP)`. Removing the claim's guard makes the
+  concurrency IT fail on the index (verified).
+- `rider.locations` consumer skips `processed_events`: a position overwrites the previous one (idempotent by
+  nature) and pings are keyed by riderId (ordered). Unknown riders are counted and ignored.
+- Stale index entries (no `rider:last` within 60s, or DB says not AVAILABLE) are removed when met during matching.
+- Haversine lives on the contract `GeoPoint.distanceMetresTo` (shared by dispatch and the simulator).
+- ETA = (rider→store + store→customer) / 20 km/h.
+- Offer expiry and the search deadline (FAILED + `RiderAssignmentFailed`) are Phase 2 (2.5).
+
 ## Rider REST (role `rider`; riderId from JWT)
 | Method | Path | Effect |
 |---|---|---|
