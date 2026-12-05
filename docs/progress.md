@@ -24,8 +24,8 @@ Claude Code: update this file at the end of every task (check the box, add a one
 ## Phase 2 — Failure handling
 - [x] 2.1 timeouts + compensation tracking — 2026-12-05: SagaTimeoutScanner, per-saga tx locking the orders row first (ADR-0009); concurrent scanners time out each saga once (mutation-verified).
 - [x] 2.2 late replies — 2026-12-05: `SagaTimeoutIT` drives every late-reply rule after real timeouts and checks the compensation commands in the outbox.
-- [ ] 2.3 payment resilience + AUTH_UNKNOWN
-- [ ] 2.4 mock-psp chaos knobs
+- [x] 2.3 payment resilience + AUTH_UNKNOWN — 2026-12-05: Retry wraps CircuitBreaker on single PSP attempts, `PaymentResolver` for every non-terminal status (ADR-0010); `PaymentResilienceIT` 12 tests, 5 mutants killed.
+- [x] 2.4 mock-psp chaos knobs — 2026-12-05: knobs existed since 1.6; added tests for decline rate, latency, settlement drops; 404 code `AUTHORIZATION_NOT_FOUND`.
 - [ ] 2.5 dispatch failures
 - [ ] 2.6 DLT handling
 - [ ] 2.7 invariant checker

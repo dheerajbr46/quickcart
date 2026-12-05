@@ -59,6 +59,7 @@ Invariant (enforced in code + checked by a test and a scheduled assertion): for 
    apply transition, outbox event.
 6. **Unknown-state resolver** `@Scheduled(10s)`: for `AUTH_PENDING` older than 30s or `AUTH_UNKNOWN`,
    `GET /v1/authorizations/{idempotencyKey}` → apply result; PSP says not found → safe to fail.
+   (Extended by ADR-0010 to `CAPTURE_PENDING`/`VOID_PENDING`; "not found" means the code `AUTHORIZATION_NOT_FOUND`.)
 
 **CapturePayment**: AUTHORIZED → CAPTURE_PENDING → (webhook) CAPTURED. On capture, post journal entry:
 ```
@@ -98,6 +99,29 @@ Expose metric `quickcart.recon.discrepancies`.
 - The PSP client pins HTTP/1.1: the JDK client's h2c upgrade attempt was reset by Jetty (WireMock).
 - Verified against the real mock-psp over Kafka: authorize → AUTHORIZED, `tok_decline` → AUTH_FAILED,
   capture → CAPTURED with the 4-line journal (12499 = 9000 + 999 + 2500).
+
+## Implementation decisions (tasks 2.3–2.4, ADR-0010)
+- `PspResilience`: Retry(3 attempts, 200 ms exponential ×2) wraps CircuitBreaker(count window 20, min 10 calls,
+  50 %, 10 s open), around **one HTTP attempt**. Only `Unavailable` (5xx/timeout/I/O) is retried, carried through
+  Resilience4j as `PspUnavailableException`; 4xx is returned at once. Open breaker → `Unavailable(CIRCUIT_OPEN)`
+  → `AUTH_UNKNOWN`, no network call. Each attempt is a `payment_attempt` row and a `quickcart.payment.psp_calls` timer.
+- `PaymentResolver` (config `quickcart.payment.resolver.*`: enabled, interval 10s, stale-after 30s, batch-size 50)
+  — decision table in ADR-0010. Lookups are a single attempt. Metrics `quickcart.payment.resolver{status,outcome}`,
+  `quickcart.payment.resolver_errors`, `quickcart.payment.resolver_inconsistent` (PSP has no authorization for a
+  payment we think is authorized/captured).
+- `PaymentOutcomes` holds the compare-and-set transitions + events (+ journal on capture); `WebhookService` and the
+  resolver both use it, so the two paths cannot drift apart.
+- "PSP has no such authorization" = 404 **with** code `AUTHORIZATION_NOT_FOUND` (mock-psp changed from `NOT_FOUND`);
+  any other 404 is treated as unavailable, for lookups and for voids.
+- The client expands the key as a URI variable, so `:` goes out as `%3A`; mock-psp decodes it (tested in `MockPspIT`).
+- `PaymentResilienceIT` (12 tests, WireMock): 5xx-then-202 with the same key (2 attempts recorded); 4xx not retried;
+  timeout ×3 → `AUTH_UNKNOWN` → resolver → `AUTHORIZED` and the PSP's later webhook emits nothing; not-found →
+  `AUTH_FAILED(PSP_UNAVAILABLE)`; DECLINED; generic 404 / 500 lookup changes nothing; PENDING waits; breaker opens
+  after 4 failing commands and the next authorization is not attempted; void while `AUTH_UNKNOWN` → resolver finds
+  the reference → void sent → late authorization webhook ignored → `VOIDED`; lost void webhook; void 404 with and
+  without the code; failed capture re-sent with the same key, then lost capture webhook → `CAPTURED` with one
+  balanced journal. Mutation-checked: removing retry, retrying 4xx, treating any 404 as not-found (lookup and void),
+  and not re-sending a pending void each fail their test.
 
 ## REST
 - `GET /payments/{orderId}` (owner or ops), `GET /admin/ledger/balances`, `POST /admin/reconciliation?date=`

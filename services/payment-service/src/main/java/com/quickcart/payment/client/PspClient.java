@@ -21,8 +21,7 @@ import io.micrometer.observation.ObservationRegistry;
 /**
  * mock-psp over HTTP. Every call carries an Idempotency-Key (paymentId:OPERATION), so repeating a
  * call after a timeout can never charge twice.
- * TODO(phase 2): Resilience4j retry (3x with backoff on Unavailable; safe because of the key) and
- * a circuit breaker; plus {@code lookup(key)} for the AUTH_UNKNOWN resolver.
+ * One method call is one HTTP attempt; retries and the circuit breaker are in {@link PspResilience}.
  */
 @Component
 public class PspClient {
@@ -53,6 +52,30 @@ public class PspClient {
 
     public PspResponse voidAuthorization(Payment payment) {
         return post("/v1/voids", payment.pspKey(PspOperation.VOID), Map.of("pspReference", payment.pspReference()));
+    }
+
+    /** The code the PSP uses for "no such authorization", as opposed to any other 404. */
+    public static final String AUTHORIZATION_NOT_FOUND = "AUTHORIZATION_NOT_FOUND";
+
+    /** One attempt, no retry: the resolver that uses it runs again on its next pass anyway. */
+    public PspLookup lookup(String idempotencyKey) {
+        try {
+            return rest.get().uri("/v1/authorizations/{key}", idempotencyKey).exchange((request, response) -> {
+                int status = response.getStatusCode().value();
+                if (status == 200) {
+                    Body body = response.bodyTo(Body.class);
+                    return body == null || body.status() == null ? new PspLookup.Unavailable("empty answer")
+                            : new PspLookup.Found(body.status(), body.pspReference());
+                }
+                Body body = readQuietly(response);
+                if (status == 404 && body != null && AUTHORIZATION_NOT_FOUND.equals(body.code())) {
+                    return new PspLookup.NotFound();
+                }
+                return new PspLookup.Unavailable("HTTP " + status + (body == null ? "" : " " + body.code()));
+            });
+        } catch (ResourceAccessException e) {
+            return new PspLookup.Unavailable(e.getMessage());
+        }
     }
 
     private PspResponse post(String path, String idempotencyKey, Map<String, Object> body) {
@@ -89,6 +112,6 @@ public class PspClient {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record Body(String pspReference, String code) {
+    record Body(String pspReference, String code, String status) {
     }
 }

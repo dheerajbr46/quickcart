@@ -3,6 +3,7 @@ package com.quickcart.payment.persistence;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -74,6 +75,20 @@ public class PaymentRepository {
     }
 
     /** The reference is set once: from the 202 response or from the first webhook, whichever is first. */
+    /**
+     * Payments whose outcome we are waiting for: AUTH_UNKNOWN at once, the *_PENDING states once untouched since
+     * {@code staleBefore}. Oldest first. No lock: every change the resolver makes is a compare-and-set.
+     */
+    public List<Payment> findUnresolved(java.time.Instant staleBefore, int limit) {
+        return jdbc.query("select " + COLUMNS + """
+                 from payment
+                where status = 'AUTH_UNKNOWN'
+                   or (status in ('AUTH_PENDING', 'CAPTURE_PENDING', 'VOID_PENDING') and updated_at < ?)
+                order by updated_at
+                limit ?
+                """, PaymentRepository::map, java.sql.Timestamp.from(staleBefore), limit);
+    }
+
     public void setPspReference(UUID id, String reference) {
         jdbc.update("update payment set psp_reference = coalesce(psp_reference, ?), updated_at = now() where id = ?", reference, id);
     }

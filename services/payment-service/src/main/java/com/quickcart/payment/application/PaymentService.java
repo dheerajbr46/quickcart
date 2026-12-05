@@ -19,6 +19,7 @@ import com.quickcart.contracts.VoidPayment;
 import com.quickcart.messaging.Ids;
 import com.quickcart.messaging.outbox.IdempotentHandler;
 import com.quickcart.payment.client.PspClient;
+import com.quickcart.payment.client.PspResilience;
 import com.quickcart.payment.client.PspResponse;
 import com.quickcart.payment.domain.Payment;
 import com.quickcart.payment.domain.PaymentStatus;
@@ -30,8 +31,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 /**
  * Payment commands. The pattern for each: one transaction records the intent (dedupe row + state
  * change), it commits, and only then is the PSP called. A network call never runs inside a
- * transaction, and a crash after the commit leaves a *_PENDING row the resolver can finish
- * (TODO(phase 2): AUTH_PENDING/AUTH_UNKNOWN/CAPTURE_PENDING/VOID_PENDING resolver).
+ * transaction, and a crash after the commit leaves a *_PENDING row that {@link PaymentResolver} finishes.
+ * PSP calls go through {@link PspResilience} (retry with backoff on "unavailable", circuit breaker).
  */
 @Service
 public class PaymentService {
@@ -40,15 +41,19 @@ public class PaymentService {
 
     private final PaymentRepository payments;
     private final PspClient psp;
+    private final PspResilience resilience;
+    private final PaymentOutcomes outcomes;
     private final PaymentEvents events;
     private final IdempotentHandler idempotent;
     private final TransactionTemplate transactions;
     private final MeterRegistry meters;
 
-    PaymentService(PaymentRepository payments, PspClient psp, PaymentEvents events, IdempotentHandler idempotent,
-            TransactionTemplate transactions, MeterRegistry meters) {
+    PaymentService(PaymentRepository payments, PspClient psp, PspResilience resilience, PaymentOutcomes outcomes,
+            PaymentEvents events, IdempotentHandler idempotent, TransactionTemplate transactions, MeterRegistry meters) {
         this.payments = payments;
         this.psp = psp;
+        this.resilience = resilience;
+        this.outcomes = outcomes;
         this.events = events;
         this.idempotent = idempotent;
         this.transactions = transactions;
@@ -80,7 +85,7 @@ public class PaymentService {
                     payments.transition(payment.id(), PaymentStatus.AWAITING_AUTHORIZATION, PaymentStatus.AUTH_FAILED,
                             "PSP_REJECTED_" + rejected.httpStatus()).ifPresent(failed ->
                             events.publish(failed, new PaymentAuthorizationFailed(failed.orderId(), "PSP_REJECTED"))));
-            // We do not know whether the PSP has it. TODO(phase 2): retry, then the resolver asks the PSP.
+            // Retries exhausted or breaker open: we do not know whether the PSP has it. The resolver asks it.
             case PspResponse.Unavailable unavailable -> transactions.executeWithoutResult(status ->
                     payments.transition(payment.id(), List.of(PaymentStatus.AUTH_PENDING), PaymentStatus.AUTH_UNKNOWN,
                             unavailable.reason()));
@@ -105,14 +110,17 @@ public class PaymentService {
                         "capture_invalid_state");
             }
         });
-        Payment payment = toCapture.get();
-        if (payment != null) {
-            PspResponse response = call(payment, PspOperation.CAPTURE, () -> psp.capture(payment));
-            if (!(response instanceof PspResponse.Accepted)) {
-                // Stays CAPTURE_PENDING (ADR-0006). TODO(phase 2): resolver retries, alert after N attempts.
-                log.error("Capture of payment {} failed: {}", payment.id(), response);
-                meters.counter("quickcart.payment.capture_failed").increment();
-            }
+        if (toCapture.get() != null) {
+            sendCapture(toCapture.get());
+        }
+    }
+
+    /** Asks the PSP to capture. On failure the payment stays CAPTURE_PENDING and the resolver asks again. */
+    public void sendCapture(Payment payment) {
+        PspResponse response = call(payment, PspOperation.CAPTURE, () -> psp.capture(payment));
+        if (!(response instanceof PspResponse.Accepted)) {
+            log.error("Capture of payment {} failed: {}", payment.id(), response);
+            meters.counter("quickcart.payment.capture_failed").increment();
         }
     }
 
@@ -135,21 +143,25 @@ public class PaymentService {
                         + " after capture", "void_after_capture");
             }
         });
-        Payment payment = toVoid.get();
-        if (payment == null) {
-            return;
+        if (toVoid.get() != null) {
+            sendVoid(toVoid.get());
         }
+    }
+
+    /**
+     * Asks the PSP to void. Without a PSP reference (the authorization was never answered) the resolver first
+     * looks the authorization up, then calls this again.
+     */
+    public void sendVoid(Payment payment) {
         if (payment.pspReference() == null) {
-            // The PSP never answered the authorization. TODO(phase 2): resolver looks it up by key, then voids.
             log.warn("Void of payment {} waits for the resolver: no PSP reference yet", payment.id());
             return;
         }
         PspResponse response = call(payment, PspOperation.VOID, () -> psp.voidAuthorization(payment));
-        if (response instanceof PspResponse.Rejected rejected && rejected.httpStatus() == 404) {
-            // The PSP has no such authorization: nothing is held.
-            transactions.executeWithoutResult(status -> payments.transition(payment.id(), List.of(PaymentStatus.VOID_PENDING),
-                    PaymentStatus.VOIDED, "NOT_AT_PSP").ifPresent(voided ->
-                    events.publish(voided, new PaymentVoided(voided.orderId(), voided.id()))));
+        if (response instanceof PspResponse.Rejected rejected && rejected.httpStatus() == 404
+                && PspClient.AUTHORIZATION_NOT_FOUND.equals(rejected.code())) {
+            // The PSP says it has no such authorization: nothing is held. Any other 404 (a wrong URL) proves nothing.
+            transactions.executeWithoutResult(status -> outcomes.voided(payment.id(), "NOT_AT_PSP"));
         } else if (!(response instanceof PspResponse.Accepted)) {
             // A 409 means the authorization was declined or already resolved; its webhook settles it.
             log.warn("Void of payment {} answered {}", payment.id(), response);
@@ -167,7 +179,16 @@ public class PaymentService {
         }
     }
 
+    /** Retry and breaker around single attempts; every attempt is recorded. */
     private PspResponse call(Payment payment, PspOperation operation, java.util.function.Supplier<PspResponse> request) {
+        PspResponse response = resilience.call(() -> attempt(payment, operation, request));
+        if (response instanceof PspResponse.Unavailable unavailable && "CIRCUIT_OPEN".equals(unavailable.reason())) {
+            log.warn("PSP {} for payment {} not attempted: circuit open", operation, payment.id());
+        }
+        return response;
+    }
+
+    private PspResponse attempt(Payment payment, PspOperation operation, java.util.function.Supplier<PspResponse> request) {
         long started = System.nanoTime();
         PspResponse response = request.get();
         long latencyMs = (System.nanoTime() - started) / 1_000_000;

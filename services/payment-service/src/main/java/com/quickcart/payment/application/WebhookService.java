@@ -4,7 +4,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.HexFormat;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -17,17 +16,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.quickcart.contracts.PaymentAuthorizationFailed;
-import com.quickcart.contracts.PaymentAuthorized;
-import com.quickcart.contracts.PaymentCaptured;
-import com.quickcart.contracts.PaymentVoided;
-import com.quickcart.messaging.Ids;
 import com.quickcart.messaging.MessagingJson;
 import com.quickcart.payment.config.PaymentProperties;
 import com.quickcart.payment.domain.Payment;
-import com.quickcart.payment.domain.PaymentStatus;
-import com.quickcart.payment.domain.ledger.CaptureJournal;
-import com.quickcart.payment.persistence.LedgerRepository;
 import com.quickcart.payment.persistence.PaymentRepository;
 
 import io.micrometer.core.instrument.MeterRegistry;
@@ -43,18 +34,13 @@ public class WebhookService {
     private static final Logger log = LoggerFactory.getLogger(WebhookService.class);
 
     private final PaymentRepository payments;
-    private final LedgerRepository ledger;
-    private final PaymentEvents events;
-    private final PaymentProperties properties;
+    private final PaymentOutcomes outcomes;
     private final MeterRegistry meters;
     private final byte[] secret;
 
-    WebhookService(PaymentRepository payments, LedgerRepository ledger, PaymentEvents events, PaymentProperties properties,
-            MeterRegistry meters) {
+    WebhookService(PaymentRepository payments, PaymentOutcomes outcomes, PaymentProperties properties, MeterRegistry meters) {
         this.payments = payments;
-        this.ledger = ledger;
-        this.events = events;
-        this.properties = properties;
+        this.outcomes = outcomes;
         this.meters = meters;
         this.secret = properties.webhookSecret().getBytes(StandardCharsets.UTF_8);
     }
@@ -90,23 +76,10 @@ public class WebhookService {
             payments.setPspReference(payment.id(), event.pspReference());
         }
         boolean applied = switch (event.type()) {
-            case "AUTHORIZATION_SUCCEEDED" -> payments.transition(payment.id(), PaymentStatus.AWAITING_AUTHORIZATION,
-                    PaymentStatus.AUTHORIZED, null).map(p -> {
-                        events.publish(p, new PaymentAuthorized(p.orderId(), p.id(), p.amountMinor(), p.currency()));
-                        return true;
-                    }).orElse(false);
-            case "AUTHORIZATION_DECLINED" -> declined(payment);
-            case "CAPTURE_SUCCEEDED" -> payments.transition(payment.id(), List.of(PaymentStatus.CAPTURE_PENDING),
-                    PaymentStatus.CAPTURED, null).map(p -> {
-                        ledger.post(CaptureJournal.forCapture(Ids.newId(), p, properties.commissionBps()));
-                        events.publish(p, new PaymentCaptured(p.orderId(), p.id(), p.amountMinor(), p.currency()));
-                        return true;
-                    }).orElse(false);
-            case "VOID_SUCCEEDED" -> payments.transition(payment.id(), List.of(PaymentStatus.VOID_PENDING),
-                    PaymentStatus.VOIDED, null).map(p -> {
-                        events.publish(p, new PaymentVoided(p.orderId(), p.id()));
-                        return true;
-                    }).orElse(false);
+            case "AUTHORIZATION_SUCCEEDED" -> outcomes.authorized(payment.id());
+            case "AUTHORIZATION_DECLINED" -> outcomes.declined(payment.id());
+            case "CAPTURE_SUCCEEDED" -> outcomes.captured(payment.id());
+            case "VOID_SUCCEEDED" -> outcomes.voided(payment.id());
             default -> false;
         };
         if (!applied) {
@@ -115,21 +88,6 @@ public class WebhookService {
         }
         meters.counter("quickcart.payment.webhooks", "type", event.type(), "outcome", applied ? "applied" : "ignored").increment();
         return applied ? Outcome.APPLIED : Outcome.IGNORED;
-    }
-
-    /** Declined while awaiting → failed. Declined while a void was pending → nothing is held: voided. */
-    private boolean declined(Payment payment) {
-        Optional<Payment> failed = payments.transition(payment.id(), PaymentStatus.AWAITING_AUTHORIZATION,
-                PaymentStatus.AUTH_FAILED, "DECLINED");
-        if (failed.isPresent()) {
-            events.publish(failed.get(), new PaymentAuthorizationFailed(failed.get().orderId(), "DECLINED"));
-            return true;
-        }
-        return payments.transition(payment.id(), List.of(PaymentStatus.VOID_PENDING), PaymentStatus.VOIDED, "DECLINED")
-                .map(p -> {
-                    events.publish(p, new PaymentVoided(p.orderId(), p.id()));
-                    return true;
-                }).orElse(false);
     }
 
     private Optional<Payment> find(PspEvent event) {
