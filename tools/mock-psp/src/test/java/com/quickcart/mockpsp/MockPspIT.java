@@ -189,6 +189,23 @@ class MockPspIT {
 
     // --- helpers
 
+    /**
+     * Parses a JSON response, or fails with everything needed to tell what answered instead. One full build
+     * (2026-12-04) got HTML for every request and the cause was never found; if it happens again, this says
+     * which server answered and with what.
+     */
+    private Response parse(org.springframework.http.client.ClientHttpResponse response) throws java.io.IOException {
+        int status = response.getStatusCode().value();
+        byte[] body = response.getBody().readAllBytes();
+        try {
+            return new Response(status, JSON.readTree(body));
+        } catch (tools.jackson.core.JacksonException e) {
+            throw new AssertionError("Expected JSON from the app on port %d but got %d, Content-Type=%s, Server=%s, body: %s"
+                    .formatted(port, status, response.getHeaders().getContentType(), response.getHeaders().getFirst("Server"),
+                            new String(body, java.nio.charset.StandardCharsets.UTF_8).lines().limit(10).toList()), e);
+        }
+    }
+
     record Response(int status, JsonNode body) {
     }
 
@@ -223,11 +240,11 @@ class MockPspIT {
         return http.post().uri(path).contentType(MediaType.APPLICATION_JSON)
                 .headers(h -> { if (key != null) h.add("Idempotency-Key", key); })
                 .body(JSON.writeValueAsString(body))
-                .exchange((request, response) -> new Response(response.getStatusCode().value(), JSON.readTree(response.getBody())));
+                .exchange((request, response) -> parse(response));
     }
 
     private Response get(String path) {
         return http.get().uri(path)
-                .exchange((request, response) -> new Response(response.getStatusCode().value(), JSON.readTree(response.getBody())));
+                .exchange((request, response) -> parse(response));
     }
 }

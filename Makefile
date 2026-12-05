@@ -1,6 +1,6 @@
 COMPOSE = docker compose -f infra/docker-compose.yml --env-file .env
 
-.PHONY: up down logs topics reset verify apps apps-stop smoke
+.PHONY: up down logs topics reset verify apps apps-stop smoke check-isolation
 
 # Compose is run with --env-file .env, so every compose target needs the file to exist.
 .env:
@@ -28,6 +28,10 @@ verify:
 # make psql-order | psql-inventory | psql-payment | psql-dispatch (connects as that service's own user)
 psql-%: .env
 	$(COMPOSE) exec postgres psql -U $*_svc -d $*_db
+
+# Each service user can reach only its own database. Needs `make up`.
+check-isolation: .env
+	infra/check-db-isolation.sh
 
 # Happy-path apps as local JVMs (logs in .run/). Needs `make up`.
 apps: .env
