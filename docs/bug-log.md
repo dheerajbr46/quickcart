@@ -34,6 +34,8 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 | B22 | 1.7 | process | Commit `550fc91` made while the full build was red | commits gated on `verify &&` |
 | B23 | 1.x | process | Mutation runs gave false results (missing `-am`, zsh variable-as-command) | baseline-must-pass rule |
 | B24 | 1.10 | environment | Smoke runs "hung": the laptop slept mid-run | smoke uses server time, curl timeouts, `caffeinate -s` |
+| B25 | 1.7 → 2.3 | correctness (latent) | A void answered by *any* 404 marked the payment VOIDED ("nothing held") | only the PSP's `AUTHORIZATION_NOT_FOUND` code counts; test with and without it |
+| B26 | 2.3 | test | Resolver ITs all "PSP unavailable": stubs expected `:` but the client sent `%3A` | stubs accept both; mock-psp test proves it decodes `%3A` |
 
 ## Details
 
@@ -158,10 +160,28 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 - **Root cause:** the Mac entered maintenance sleep mid-run (`pmset -g log`; Hikari "clock leap"; the Docker VM clock froze, so DB timestamps lagged host time). The orders completed on wake.
 - **Fix:** smoke sets curl timeouts, reports duration from server-side history, and takes `EXPECT=`; run with `caffeinate -s` on a laptop.
 
+### B25 — Any 404 on a void meant "nothing held" (found in 2.3 design review; latent since 1.7)
+- **Symptom:** none observed. Found while writing the resolver's "PSP says not found → safe to fail" rule.
+- **Root cause:** `voidPayment` treated `404` from `/v1/voids` as "the PSP has no such authorization" and marked the
+  payment `VOIDED`. A 404 also comes from a wrong base URL, a proxy, or a route change: we would stop trying to void
+  money that is still held on the customer's card. The resolver's "not found → AUTH_FAILED" had the same risk, worse:
+  it would fail an order the customer was charged for.
+- **Fix:** mock-psp answers an unknown authorization with problem code `AUTHORIZATION_NOT_FOUND`; payment-service
+  trusts only that code, for lookups and voids; any other 404 is "unavailable" and retried later (ADR-0010).
+  `voidAnswered404_onlyThePspsOwnCodeMeansNothingIsHeld` and `aLookupThatIsAGeneric404_orA5xx_changesNothing`;
+  each fails when the code check is removed.
+
+### B26 — Resolver tests all saw "PSP unavailable" (2.3, test)
+- **Symptom:** every resolver IT failed; logs showed `Resolver: PSP unavailable … HTTP 404` even for stubbed keys.
+- **Root cause:** `uri("/v1/authorizations/{key}", key)` encodes URI variables strictly, so `paymentId:AUTHORIZE` is
+  sent as `paymentId%3AAUTHORIZE`; the WireMock stubs matched the literal `:`. Correct client behaviour, wrong stub.
+- **Fix:** stubs match `(:|%3A)`. Because the real PSP must also accept the encoded form, `MockPspIT` sends the
+  encoded URI and checks the lookup succeeds. Lesson: a stub that disagrees with the real server hides bugs in both
+  directions; test the real server for the same wire format.
+
 ## Known limitations (deliberate, tracked)
 - Offer expiry and the 10-minute search deadline (`RiderAssignmentFailed`) are Phase 2 (2.5). A rider who declined is never re-offered that order, so if every nearby rider declines, the order waits for a new rider until then.
-- Payments left in `AUTH_PENDING` / `*_PENDING` by a crash between our commit and the PSP call need the Phase 2 resolver (2.3).
-- The saga timeout scanner is Phase 2 (2.1); until then a lost reply leaves an order in its current state.
+- A payment the PSP keeps answering `PENDING` stays pending (visible in `quickcart.payment.resolver` metrics, not escalated).
 - `X-Customer-Id` / `X-Rider-Id` headers stand in for JWT until Phase 3.
 - If the rider simulator restarts while dispatch holds one of its riders OFFERED/ASSIGNED, that rider gets 409 on `online` and waits.
 - Kafka has no persistent volume locally: `make down` discards messages.
