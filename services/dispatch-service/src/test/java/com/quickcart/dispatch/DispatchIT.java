@@ -34,9 +34,11 @@ import com.quickcart.contracts.GeoPoint;
 import com.quickcart.contracts.OrderDelivered;
 import com.quickcart.contracts.OrderPickedUp;
 import com.quickcart.contracts.RiderAssigned;
+import com.quickcart.contracts.RiderAssignmentFailed;
 import com.quickcart.contracts.RiderLocationUpdated;
 import com.quickcart.contracts.Topics;
 import com.quickcart.dispatch.application.DispatchService;
+import com.quickcart.dispatch.application.OfferExpiryJob;
 import com.quickcart.dispatch.application.SearchRetryJob;
 import com.quickcart.messaging.MessagingJson;
 
@@ -59,6 +61,10 @@ class DispatchIT {
     DispatchService dispatch;
     @Autowired
     SearchRetryJob retryJob;
+    @Autowired
+    OfferExpiryJob offerExpiry;
+    @Autowired
+    org.springframework.transaction.support.TransactionTemplate transactions;
     @Autowired
     EnvelopeFactory envelopes;
     @Autowired
@@ -192,6 +198,85 @@ class DispatchIT {
 
         assertThat(post("/riders/" + R1 + "/offers/" + order + "/accept", R1).code()).isEqualTo("OFFER_NOT_AVAILABLE");
         assertThat(get("/riders/" + R1 + "/offer", R1).status()).isEqualTo(204);
+    }
+
+    @Test
+    void offerExpiryJob_movesTheOrderToTheNextNearest() {
+        online(R1, metresNorthOfPickup(100));
+        online(R2, metresNorthOfPickup(600));
+        UUID order = UUID.randomUUID();
+        assign(order);
+        assertThat(offerExpiry.run()).isZero();   // not expired yet
+
+        jdbc.update("update assignment set offer_expires_at = now() - interval '1 second' where order_id = ?", order);
+        assertThat(offerExpiry.run()).isOne();
+
+        assertThat(riderOf(order)).isEqualTo(R2);
+        assertThat(riderStatus(R1)).isEqualTo("AVAILABLE");
+        assertThat(post("/riders/" + R1 + "/offers/" + order + "/accept", R1).code()).isEqualTo("NOT_YOUR_ORDER");
+    }
+
+    @Test
+    void offerExpiry_skipsAnOfferWhoseRowIsLocked_byARiderActingOnItRightNow() throws Exception {
+        online(R1, metresNorthOfPickup(100));
+        UUID order = UUID.randomUUID();
+        assign(order);
+        jdbc.update("update assignment set offer_expires_at = now() - interval '1 second' where order_id = ?", order);
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        Future<?> holder = pool.submit(() -> transactions.executeWithoutResult(status -> {
+            jdbc.queryForList("select id from assignment where order_id = ? for update", order);
+            locked.countDown();
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+        try {
+            assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+            long started = System.nanoTime();
+            assertThat(dispatch.expireOffer(order)).isFalse();   // skipped, not blocked
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(2));
+            assertThat(status(order)).isEqualTo("OFFERED");
+        } finally {
+            release.countDown();
+            holder.get(10, TimeUnit.SECONDS);
+            pool.shutdown();
+        }
+        assertThat(dispatch.expireOffer(order)).isTrue();   // next pass
+        assertThat(status(order)).isEqualTo("SEARCHING");
+    }
+
+    @Test
+    void declineAfterTheSearchDeadline_failsTheAssignment() {
+        online(R1, metresNorthOfPickup(100));
+        online(R2, metresNorthOfPickup(600));
+        UUID order = UUID.randomUUID();
+        assign(order);
+        jdbc.update("update assignment set search_deadline = now() - interval '1 second' where order_id = ?", order);
+
+        post("/riders/" + R1 + "/offers/" + order + "/decline", R1);
+
+        assertThat(status(order)).isEqualTo("FAILED");
+        assertThat(riderStatus(R2)).isEqualTo("AVAILABLE");   // not offered: the search is over
+        assertThat(events(order)).containsExactly(new RiderAssignmentFailed(order, "NO_RIDERS_AVAILABLE"));
+        assign(order);   // a redelivered AssignRider re-announces the failure
+        assertThat(events(order)).hasSize(2).allMatch(new RiderAssignmentFailed(order, "NO_RIDERS_AVAILABLE")::equals);
+    }
+
+    @Test
+    void retryJob_failsSearchesPastTheirDeadline_once() {
+        UUID order = UUID.randomUUID();
+        assign(order);
+        jdbc.update("update assignment set search_deadline = now() - interval '1 second' where order_id = ?", order);
+
+        retryJob.run();
+        retryJob.run();
+
+        assertThat(status(order)).isEqualTo("FAILED");
+        assertThat(events(order)).containsExactly(new RiderAssignmentFailed(order, "NO_RIDERS_AVAILABLE"));
     }
 
     @Test

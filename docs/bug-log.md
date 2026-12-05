@@ -180,7 +180,7 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
   directions; test the real server for the same wire format.
 
 ## Known limitations (deliberate, tracked)
-- Offer expiry and the 10-minute search deadline (`RiderAssignmentFailed`) are Phase 2 (2.5). A rider who declined is never re-offered that order, so if every nearby rider declines, the order waits for a new rider until then.
+- A rider who declined or let an offer expire is never re-offered that order; if every nearby rider passes, the order waits for new riders until the 10-minute search deadline, then fails and is cancelled.
 - A payment the PSP keeps answering `PENDING` stays pending (visible in `quickcart.payment.resolver` metrics, not escalated).
 - `X-Customer-Id` / `X-Rider-Id` headers stand in for JWT until Phase 3.
 - If the rider simulator restarts while dispatch holds one of its riders OFFERED/ASSIGNED, that rider gets 409 on `online` and waits.

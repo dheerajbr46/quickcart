@@ -40,6 +40,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 public class DispatchService {
 
     private static final Logger log = LoggerFactory.getLogger(DispatchService.class);
+    static final String NO_RIDERS_AVAILABLE = "NO_RIDERS_AVAILABLE";
 
     private final DispatchRepository repository;
     private final RiderIndex riders;
@@ -130,7 +131,55 @@ public class DispatchService {
         repository.setAssignmentStatus(assignment.id(), EnumSet.of(AssignmentStatus.OFFERED), AssignmentStatus.SEARCHING, true);
         repository.logOffer(assignment.id(), riderId, "DECLINED");
         freeRider(riderId, RiderStatus.OFFERED);
-        tryOffer(repository.findByOrderId(orderId).orElseThrow());
+        searchOrFail(repository.findByOrderId(orderId).orElseThrow());
+    }
+
+    /**
+     * Offer expiry: the rider did not answer in time. Rider back to AVAILABLE, TIMEOUT logged (so this rider is not
+     * asked again), assignment SEARCHING, next nearest rider offered. A rider accepting at the same moment either
+     * holds the row lock (we skip it this pass, then their accept fails the expiry check) or finds it SEARCHING (409).
+     * Returns false if the offer was not expired or the row was busy.
+     */
+    @Transactional
+    public boolean expireOffer(UUID orderId) {
+        Assignment assignment = repository.lockIfStatus(orderId, AssignmentStatus.OFFERED).orElse(null);
+        if (assignment == null || assignment.offerExpiresAt() == null || assignment.offerExpiresAt().isAfter(clock.instant())) {
+            return false;
+        }
+        UUID riderId = assignment.riderId();
+        repository.setAssignmentStatus(assignment.id(), EnumSet.of(AssignmentStatus.OFFERED), AssignmentStatus.SEARCHING, true);
+        repository.logOffer(assignment.id(), riderId, "TIMEOUT");
+        freeRider(riderId, RiderStatus.OFFERED);
+        meters.counter("quickcart.dispatch.offers_expired").increment();
+        searchOrFail(repository.findByOrderId(orderId).orElseThrow());
+        return true;
+    }
+
+    /** Retry job, one assignment per transaction. Returns what happened; SKIPPED if it is no longer SEARCHING or busy. */
+    @Transactional
+    public SearchOutcome retrySearch(UUID orderId) {
+        return repository.lockIfStatus(orderId, AssignmentStatus.SEARCHING).map(this::searchOrFail).orElse(SearchOutcome.SKIPPED);
+    }
+
+    public enum SearchOutcome {
+        OFFERED, WAITING, FAILED, SKIPPED
+    }
+
+    /**
+     * Past the search deadline → FAILED + {@code RiderAssignmentFailed(NO_RIDERS_AVAILABLE)}, and the saga cancels the
+     * order. Otherwise offer to the next rider. Caller holds the assignment's row lock (or just created it).
+     */
+    private SearchOutcome searchOrFail(Assignment assignment) {
+        if (!assignment.searchDeadline().isAfter(clock.instant())) {
+            if (repository.setAssignmentStatus(assignment.id(), EnumSet.of(AssignmentStatus.SEARCHING), AssignmentStatus.FAILED, true)) {
+                publish(assignment.orderId(), new RiderAssignmentFailed(assignment.orderId(), NO_RIDERS_AVAILABLE));
+                meters.counter("quickcart.dispatch.assignments_failed").increment();
+                log.warn("No rider for order {} within the search deadline", assignment.orderId());
+                return SearchOutcome.FAILED;
+            }
+            return SearchOutcome.SKIPPED;
+        }
+        return tryOffer(assignment) ? SearchOutcome.OFFERED : SearchOutcome.WAITING;
     }
 
     @Transactional
@@ -182,11 +231,6 @@ public class DispatchService {
         });
     }
 
-    /** Called by the retry job inside its transaction. TODO(phase 2): past search_deadline → FAILED. */
-    public boolean retrySearch(Assignment assignment) {
-        return tryOffer(assignment);
-    }
-
     @Transactional
     public void goOnline(UUID riderId) {
         if (!repository.setRiderStatus(riderId, EnumSet.of(RiderStatus.OFFLINE, RiderStatus.AVAILABLE), RiderStatus.AVAILABLE, null)) {
@@ -222,7 +266,7 @@ public class DispatchService {
         switch (assignment.status()) {
             case ASSIGNED, PICKED_UP, DELIVERED -> publish(assignment.orderId(), new RiderAssigned(assignment.orderId(),
                     assignment.riderId(), Eta.seconds(null, assignment.pickup(), assignment.dropoff(), properties.riderSpeedKmh())));
-            case FAILED -> publish(assignment.orderId(), new RiderAssignmentFailed(assignment.orderId(), "NO_RIDERS_AVAILABLE"));
+            case FAILED -> publish(assignment.orderId(), new RiderAssignmentFailed(assignment.orderId(), NO_RIDERS_AVAILABLE));
             default -> {   // still searching / offered / cancelled: the outcome is announced when it happens
             }
         }

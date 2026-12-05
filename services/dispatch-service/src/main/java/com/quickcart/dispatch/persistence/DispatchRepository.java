@@ -53,10 +53,27 @@ public class DispatchRepository {
                 DispatchRepository::map, riderId).stream().findFirst();
     }
 
-    /** SEARCHING assignments for the retry job; SKIP LOCKED lets several instances share the work. */
-    public List<Assignment> lockSearching(int limit) {
-        return jdbc.query(ASSIGNMENT + " where status = 'SEARCHING' order by created_at limit ? for update skip locked",
-                DispatchRepository::map, limit);
+    /** Orders whose assignment is SEARCHING, oldest first. No lock: each is then handled in its own transaction. */
+    public List<UUID> searchingOrders(int limit) {
+        return jdbc.queryForList("select order_id from assignment where status = 'SEARCHING' order by created_at limit ?",
+                UUID.class, limit);
+    }
+
+    /** Orders whose offer has expired, earliest first. No lock, as above. */
+    public List<UUID> expiredOfferOrders(Instant now, int limit) {
+        return jdbc.queryForList("""
+                select order_id from assignment where status = 'OFFERED' and offer_expires_at <= ?
+                 order by offer_expires_at limit ?
+                """, UUID.class, Timestamp.from(now), limit);
+    }
+
+    /**
+     * Locks the assignment if it is still in {@code status}. SKIP LOCKED: if a rider action or another job instance
+     * holds it, this pass leaves it alone (empty) rather than waiting.
+     */
+    public Optional<Assignment> lockIfStatus(UUID orderId, AssignmentStatus status) {
+        return jdbc.query(ASSIGNMENT + " where order_id = ? and status = ? for update skip locked", DispatchRepository::map,
+                orderId, status.name()).stream().findFirst();
     }
 
     public void markOffered(UUID assignmentId, UUID riderId, Instant expiresAt) {

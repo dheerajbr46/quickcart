@@ -55,7 +55,29 @@ On `AssignRider`: create assignment SEARCHING (search_deadline = now + 10 min), 
 - Stale index entries (no `rider:last` within 60s, or DB says not AVAILABLE) are removed when met during matching.
 - Haversine lives on the contract `GeoPoint.distanceMetresTo` (shared by dispatch and the simulator).
 - ETA = (rider→store + store→customer) / 20 km/h.
-- Offer expiry and the search deadline (FAILED + `RiderAssignmentFailed`) are Phase 2 (2.5).
+
+## Implementation decisions (task 2.5)
+- `OfferExpiryJob` (every `expiry-interval`, 2s) and `SearchRetryJob` (every `retry-interval`, 5s) have the saga
+  scanner's shape (ADR-0009): due order ids are read **without** locks, then one transaction per assignment that
+  locks it with `FOR UPDATE SKIP LOCKED` **if it is still in the expected status**, and re-checks. One bad row can't
+  stall the batch (errors counted in `quickcart.dispatch.job_errors{job}`), and instances share the work. (Before,
+  the retry job locked 50 rows in one transaction.)
+- Expiry: OFFERED with `offer_expires_at <= now` → assignment SEARCHING (rider cleared), offer_log TIMEOUT, rider
+  AVAILABLE and back in the GEO index, then search again. Race with the rider's accept: whoever locks the row first
+  wins. Accept first → the job skips the row (SKIP LOCKED) and next pass it is ASSIGNED. Job first → accept finds
+  it SEARCHING → 409 `OFFER_NOT_AVAILABLE`. Accept also refuses an expired offer by itself.
+- Deadline: every path that searches (retry job, offer expiry, decline) goes through `searchOrFail`: past
+  `search_deadline` → FAILED (compare-and-set from SEARCHING) + `RiderAssignmentFailed(NO_RIDERS_AVAILABLE)` once;
+  the saga then cancels the order. A redelivered `AssignRider` for a FAILED assignment re-announces the failure.
+- A rider is never re-offered the same order because of the `OFFERED` offer_log row written at offer time; the
+  TIMEOUT/DECLINED rows are the audit trail.
+- Metrics: `quickcart.dispatch.offers_expired`, `quickcart.dispatch.assignments_failed`, `quickcart.dispatch.job_errors{job}`.
+- Tests: `DispatchFailuresIT` runs the real scheduled jobs with offer TTL 1s and deadline 4s: an unanswered offer
+  moves R1 → R2 → nobody → FAILED, with offer log `OFFERED R1, TIMEOUT R1, OFFERED R2, TIMEOUT R2` and exactly one
+  `RiderAssignmentFailed`; no riders → FAILED no earlier than the deadline; an accepted offer is never expired.
+  `DispatchIT` adds: expiry job → next nearest; a row locked by a rider action is skipped, not waited on; decline
+  after the deadline → FAILED; retry job fails a past-deadline search once. Mutation-checked: removing SKIP LOCKED,
+  the deadline check, freeing the rider, or the TIMEOUT log each fail a test.
 
 ## Rider REST (role `rider`; riderId from JWT)
 | Method | Path | Effect |

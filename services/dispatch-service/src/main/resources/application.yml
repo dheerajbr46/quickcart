@@ -36,3 +36,5 @@ quickcart:
     location-ttl: 60s
     rider-speed-kmh: 20
     retry-interval: 5s
+    expiry-interval: 2s
+    job-batch-size: 50
