@@ -13,6 +13,7 @@ APPS=(
   dispatch-service:services/dispatch-service:8084
   order-service:services/order-service:8081
   gateway:services/gateway:8080
+  tracking-service:services/tracking-service:8085
   mock-psp:tools/mock-psp:8090
   rider-simulator:tools/rider-simulator:8091
 )

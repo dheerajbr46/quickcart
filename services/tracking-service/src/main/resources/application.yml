@@ -12,13 +12,38 @@ spring:
           issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/quickcart}
           jwk-set-uri: ${KEYCLOAK_JWKS_URI:http://localhost:8180/realms/quickcart/protocol/openid-connect/certs}
           audiences: quickcart-api
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    listener:
+      concurrency: 3
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  mvc:
+    async:
+      request-timeout: -1      # SSE emitters carry their own timeout
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus,metrics
   endpoint:
     health:
       probes:
         enabled: true
+
+quickcart:
+  security:
+    allow-query-token: false   # the page streams with fetch() + Authorization header (ADR-0012)
+  tracking:
+    view-ttl: 2h
+    location-push-interval: 1s
+    heartbeat-interval: 15s
+    stream-timeout: 30m
+    # Where the demo page sends the browser (it runs on the user's machine, so localhost URLs).
+    page:
+      api-base-url: ${PAGE_API_BASE_URL:http://localhost:8080/api}
+      keycloak-url: ${PAGE_KEYCLOAK_URL:http://localhost:8180/realms/quickcart}
+      client-id: quickcart-web

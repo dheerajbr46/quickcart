@@ -1,0 +1,30 @@
+:root { --ink: #1d2733; --muted: #66717d; --line: #e3e7ec; --brand: #0c7c59; --warn: #b54708; --bad: #b42318; --bg: #f7f8fa; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+header { display: flex; align-items: center; justify-content: space-between; padding: 10px 18px; background: #fff; border-bottom: 1px solid var(--line); }
+h1 { margin: 0; font-size: 17px; } h1 span { color: var(--muted); font-weight: 400; }
+h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 18px 0 6px; }
+main { display: grid; grid-template-columns: 340px 1fr; height: calc(100vh - 51px); }
+aside { padding: 16px; overflow: auto; background: #fff; border-right: 1px solid var(--line); }
+#map { height: 100%; }
+button { font: inherit; padding: 7px 12px; border-radius: 6px; border: 1px solid var(--brand); background: var(--brand); color: #fff; cursor: pointer; }
+button.ghost { background: #fff; color: var(--brand); }
+button:disabled { opacity: .5; cursor: default; }
+#place { width: 100%; padding: 10px; }
+form { display: flex; gap: 6px; margin-top: 12px; } input { flex: 1; font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; }
+.hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+#who { display: flex; gap: 8px; align-items: center; } #user { color: var(--muted); }
+#orders { list-style: none; padding: 0; margin: 0; }
+#orders li { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); cursor: pointer; font-variant-numeric: tabular-nums; }
+#orders li:hover { color: var(--brand); } #orders .id { font-family: ui-monospace, monospace; font-size: 12px; }
+.status-line { display: flex; align-items: baseline; gap: 10px; margin-top: 18px; }
+.pill { padding: 3px 9px; border-radius: 999px; background: #e8f3ee; color: var(--brand); font-weight: 600; font-size: 13px; }
+.pill.CANCELLED, .pill.CANCELLING { background: #fdecea; color: var(--bad); } .pill.DELIVERED { background: var(--brand); color: #fff; }
+#eta { color: var(--muted); font-variant-numeric: tabular-nums; } #total { margin-top: 6px; color: var(--muted); }
+#timeline { list-style: none; padding: 0; margin: 12px 0 0; border-left: 2px solid var(--line); }
+#timeline li { padding: 3px 0 3px 12px; position: relative; } #timeline li::before { content: ""; position: absolute; left: -6px; top: 9px; width: 10px; height: 10px; border-radius: 50%; background: var(--brand); }
+#timeline time { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 6px; }
+#conn { margin-top: 12px; font-size: 12px; color: var(--muted); }
+#error { color: var(--bad); }
+.marker { font-size: 22px; line-height: 1; text-shadow: 0 1px 2px rgba(0,0,0,.25); }
+@media (max-width: 760px) { main { grid-template-columns: 1fr; grid-template-rows: auto 60vh; } }

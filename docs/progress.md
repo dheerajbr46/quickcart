@@ -33,8 +33,8 @@ Claude Code: update this file at the end of every task (check the box, add a one
 ## Phase 3 — Edge & real-time
 - [x] 3.1 gateway — 2026-12-05: routes, JWT, Redis rate limit on POST /api/orders, correlation id, breaker + time limiter with ProblemDetail fallbacks; `GatewayIT` 15 tests, 4 mutants killed.
 - [x] 3.2 Keycloak + resource servers — 2026-12-05: realm import (ids = domain ids, audience mapper, secrets via placeholders), `libs/web-support` (ADR-0012), all services on JWT, simulator logs in, smoke via gateway; live checks: 401/403/404/429 as designed. Bug B28.
-- [ ] 3.3 tracking-service
-- [ ] 3.4 tracking page
+- [x] 3.3 tracking-service — 2026-12-05: Redis state with Lua CAS, pub/sub fan-out, SSE snapshot/heartbeat/throttle, log notifier once per status (ADR-0013); `TrackingIT` 7 + `TwoInstancesIT`; 5 mutants killed. Found B29 (listener id = group).
+- [x] 3.4 tracking page — 2026-12-05: PKCE login, demo order, Leaflet map with moving rider, timeline, ETA; verified in a real browser (found B30, CORS preflight). Screenshot `docs/images/tracking-live.png`.
 - [ ] 3.5 reconciliation
 
 ## Phase 4 — Prove it

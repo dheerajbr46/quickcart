@@ -19,3 +19,6 @@ otel/
 *.log
 load-tests/out/
 .run/
+
+# Browser automation output
+.playwright-mcp/

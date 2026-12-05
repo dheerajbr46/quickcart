@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QuickCart · live tracking</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header>
+    <h1>QuickCart <span>live tracking</span></h1>
+    <div id="who">
+      <span id="user"></span>
+      <button id="login" hidden>Log in</button>
+      <button id="logout" class="ghost" hidden>Log out</button>
+    </div>
+  </header>
+
+  <main>
+    <aside>
+      <section id="actions" hidden>
+        <button id="place">Place a demo order</button>
+        <p class="hint">2 × milk, 1 × chips to a flat ~650 m from the Gachibowli store, card <code>tok_visa</code>.</p>
+        <form id="track-form">
+          <input id="order-id" placeholder="or paste an order id" autocomplete="off">
+          <button type="submit" class="ghost">Track</button>
+        </form>
+        <h2>My recent orders</h2>
+        <ul id="orders"></ul>
+      </section>
+
+      <section id="order" hidden>
+        <div class="status-line"><span id="status" class="pill">…</span><span id="eta"></span></div>
+        <div id="total"></div>
+        <ol id="timeline"></ol>
+        <div id="conn"></div>
+      </section>
+
+      <p id="error" role="alert"></p>
+      <p id="anon" class="hint">Log in as <code>customer1</code> (password from <code>.env</code>, <code>SEED_USER_PASSWORD</code>).</p>
+    </aside>
+    <div id="map"></div>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
