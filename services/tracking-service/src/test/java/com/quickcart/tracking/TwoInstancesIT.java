@@ -59,11 +59,17 @@ class TwoInstancesIT {
     KafkaTemplate<String, String> kafka;
     @Autowired
     EnvelopeFactory envelopes;
+    @Autowired
+    KafkaListenerEndpointRegistry listenersA;
 
     @Test
     void aClientOnTheInstanceThatDoesNotConsume_stillGetsEveryUpdate() throws Exception {
         int portB = Integer.parseInt(instanceB.getEnvironment().getProperty("local.server.port"));
         assertThat(portB).isNotEqualTo(portA);
+        // B joined and left the group before A existed: publish only once A owns every partition (else the event
+        // waits for a rebalance, see TrackingTestSupport's session timeout).
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(60)).until(() -> listenersA.getListenerContainers()
+                .stream().allMatch(c -> c.getAssignedPartitions() != null && c.getAssignedPartitions().size() == 6));
         UUID order = UUID.randomUUID();
         publish(kafka, envelopes, Topics.ORDER_EVENTS, order.toString(), new OrderStatusChanged(order, CUSTOMER, null, "PENDING", "PLACED", t(0)));
         org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(30)).until(() ->
