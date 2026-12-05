@@ -19,6 +19,20 @@ Chaos settings (config + runtime): `declineRate` (default 0.05; token `tok_decli
 `errorRate` (5xx), `timeoutRate` (sleep past client timeout but still process!), `latencyMs` range,
 `duplicateWebhookRate` (send webhook twice), `webhookDelayMs`, `dropSettlementRate` (for recon demo).
 
+### Implementation notes (task 1.6)
+- Chaos knobs are wired (config `quickcart.psp.chaos.*` + `GET/POST /admin/chaos`) but all default to 0;
+  demo/chaos profiles raise them (Phase 4). Rates are validated (0..1).
+- `errorRate` fails **before** processing (a retry is the only copy); `timeoutRate` sleeps **after** processing
+  (the client times out though the PSP did the work → AUTH_UNKNOWN in payment-service).
+- Same `Idempotency-Key` + same body → same `pspReference`; same key + different body → 422.
+- A void can overtake a pending authorization: the authorization webhook is then suppressed and only
+  `VOID_SUCCEEDED` is sent. Capture/void of the wrong state → 409; repeated capture/void → 202, no new webhook.
+- Webhooks: delivered after `webhookDelayMs`, retried 3× with exponential backoff on non-2xx (at-least-once);
+  `duplicateWebhookRate` re-sends the same `pspEventId`. Settlement drops are deterministic per reference.
+- The HMAC signer is deliberately not shared with payment-service: the PSP is an external party, and a shared
+  class would hide a mismatch between what it signs and what we verify.
+- No default for `PSP_WEBHOOK_SECRET`: startup fails without it.
+
 ## rider-simulator
 Spring Boot app with N simulated riders (config, default 20) placed randomly around the seeded stores.
 Each rider is a state machine on a scheduler:

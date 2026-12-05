@@ -14,3 +14,10 @@ management:
     health:
       probes:
         enabled: true
+
+quickcart:
+  psp:
+    webhook-url: http://localhost:8083/webhooks/psp
+    # Empty when unset, so @NotBlank fails startup. (A bare ${PSP_WEBHOOK_SECRET} would bind the literal
+    # placeholder text and the app would start, signing with it.)
+    webhook-secret: ${PSP_WEBHOOK_SECRET:}

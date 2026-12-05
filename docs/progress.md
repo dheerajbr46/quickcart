@@ -15,7 +15,7 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [x] 1.3 order: domain state machine — 2026-12-04: pure Order.apply/onTimeout → Transition; 47 unit tests (full table, late replies, absorbing terminals); 4 mutants caught. Saga doc clarified: ReservationExpired in RIDER_ASSIGNED cancels; stale replies never throw.
 - [x] 1.4 order: API + idempotency + inventory client — 2026-12-04: per-customer idempotency (ADR-0008), Resilience4j retry+breaker, 14 ITs over a real HTTP fake; E2E smoke against real inventory found the offset-reset bug.
 - [x] 1.5 order: saga orchestrator — 2026-12-04: orchestrator + reply listener; ITs: happy path → DELIVERED, decline → CANCELLED, duplicate, re-emit, late auth, racing compensation acks (mutant caught).
-- [ ] 1.6 mock-psp
+- [x] 1.6 mock-psp — 2026-12-04: in-memory PSP, idempotent auth/capture/void/settlements, signed retried webhooks, chaos wired (defaults 0); 12 tests.
 - [ ] 1.7 payment: authorize/capture/void + ledger
 - [ ] 1.8 dispatch: matching + rider APIs
 - [ ] 1.9 rider-simulator
