@@ -94,8 +94,11 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       KC_HEALTH_ENABLED: "true"                   # serves /health/ready on management port 9000
+      # Resolved into quickcart-realm.json at import time; the file itself holds no secrets.
+      SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:?set in .env}
+      LOADTEST_CLIENT_SECRET: ${LOADTEST_CLIENT_SECRET:?set in .env}
     volumes:
-      - ./keycloak:/opt/keycloak/data/import:ro   # quickcart-realm.json is created in Phase 3
+      - ./keycloak/quickcart-realm.json:/opt/keycloak/data/import/quickcart-realm.json:ro
     healthcheck:
       # The image ships without curl or wget, so speak HTTP over bash's /dev/tcp.
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]

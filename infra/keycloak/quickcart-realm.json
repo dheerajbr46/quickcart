@@ -1,0 +1,791 @@
+{
+  "realm": "quickcart",
+  "enabled": true,
+  "sslRequired": "none",
+  "accessTokenLifespan": 900,
+  "registrationAllowed": false,
+  "roles": {
+    "realm": [
+      {
+        "name": "customer",
+        "description": "Places and tracks own orders"
+      },
+      {
+        "name": "rider",
+        "description": "Accepts offers and delivers"
+      },
+      {
+        "name": "ops",
+        "description": "Reads any order/payment, operates admin endpoints"
+      },
+      {
+        "name": "admin",
+        "description": "Catalog and stock writes"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "quickcart-web",
+      "name": "QuickCart tracking page",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": [
+        "http://localhost:8085/*",
+        "http://localhost:8080/*"
+      ],
+      "webOrigins": [
+        "http://localhost:8085",
+        "http://localhost:8080"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "+"
+      },
+      "protocolMappers": [
+        {
+          "name": "quickcart-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "quickcart-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "quickcart-loadtest",
+      "name": "k6, smoke test and rider-simulator (password grant, local only)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${LOADTEST_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "protocolMappers": [
+        {
+          "name": "quickcart-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "quickcart-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "id": "01954a5e-2000-7000-8000-000000000001",
+      "username": "customer1",
+      "enabled": true,
+      "email": "customer1@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Customer",
+      "lastName": "1",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "customer"
+      ]
+    },
+    {
+      "id": "01954a5e-2000-7000-8000-000000000002",
+      "username": "customer2",
+      "enabled": true,
+      "email": "customer2@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Customer",
+      "lastName": "2",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "customer"
+      ]
+    },
+    {
+      "id": "01954a5e-2000-7000-8000-000000000003",
+      "username": "customer3",
+      "enabled": true,
+      "email": "customer3@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Customer",
+      "lastName": "3",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "customer"
+      ]
+    },
+    {
+      "id": "01954a5e-2000-7000-8000-000000000004",
+      "username": "customer4",
+      "enabled": true,
+      "email": "customer4@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Customer",
+      "lastName": "4",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "customer"
+      ]
+    },
+    {
+      "id": "01954a5e-2000-7000-8000-000000000005",
+      "username": "customer5",
+      "enabled": true,
+      "email": "customer5@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Customer",
+      "lastName": "5",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "customer"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000001",
+      "username": "rider1",
+      "enabled": true,
+      "email": "rider1@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "1",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000002",
+      "username": "rider2",
+      "enabled": true,
+      "email": "rider2@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "2",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000003",
+      "username": "rider3",
+      "enabled": true,
+      "email": "rider3@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "3",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000004",
+      "username": "rider4",
+      "enabled": true,
+      "email": "rider4@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "4",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000005",
+      "username": "rider5",
+      "enabled": true,
+      "email": "rider5@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "5",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000006",
+      "username": "rider6",
+      "enabled": true,
+      "email": "rider6@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "6",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000007",
+      "username": "rider7",
+      "enabled": true,
+      "email": "rider7@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "7",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000008",
+      "username": "rider8",
+      "enabled": true,
+      "email": "rider8@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "8",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000009",
+      "username": "rider9",
+      "enabled": true,
+      "email": "rider9@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "9",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000010",
+      "username": "rider10",
+      "enabled": true,
+      "email": "rider10@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "10",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000011",
+      "username": "rider11",
+      "enabled": true,
+      "email": "rider11@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "11",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000012",
+      "username": "rider12",
+      "enabled": true,
+      "email": "rider12@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "12",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000013",
+      "username": "rider13",
+      "enabled": true,
+      "email": "rider13@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "13",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000014",
+      "username": "rider14",
+      "enabled": true,
+      "email": "rider14@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "14",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000015",
+      "username": "rider15",
+      "enabled": true,
+      "email": "rider15@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "15",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000016",
+      "username": "rider16",
+      "enabled": true,
+      "email": "rider16@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "16",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000017",
+      "username": "rider17",
+      "enabled": true,
+      "email": "rider17@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "17",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000018",
+      "username": "rider18",
+      "enabled": true,
+      "email": "rider18@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "18",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000019",
+      "username": "rider19",
+      "enabled": true,
+      "email": "rider19@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "19",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000020",
+      "username": "rider20",
+      "enabled": true,
+      "email": "rider20@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "20",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000021",
+      "username": "rider21",
+      "enabled": true,
+      "email": "rider21@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "21",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000022",
+      "username": "rider22",
+      "enabled": true,
+      "email": "rider22@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "22",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000023",
+      "username": "rider23",
+      "enabled": true,
+      "email": "rider23@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "23",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000024",
+      "username": "rider24",
+      "enabled": true,
+      "email": "rider24@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "24",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000025",
+      "username": "rider25",
+      "enabled": true,
+      "email": "rider25@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "25",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000026",
+      "username": "rider26",
+      "enabled": true,
+      "email": "rider26@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "26",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000027",
+      "username": "rider27",
+      "enabled": true,
+      "email": "rider27@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "27",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000028",
+      "username": "rider28",
+      "enabled": true,
+      "email": "rider28@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "28",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000029",
+      "username": "rider29",
+      "enabled": true,
+      "email": "rider29@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "29",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-1000-7000-8000-000000000030",
+      "username": "rider30",
+      "enabled": true,
+      "email": "rider30@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Rider",
+      "lastName": "30",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "rider"
+      ]
+    },
+    {
+      "id": "01954a5e-3000-7000-8000-000000000001",
+      "username": "ops1",
+      "enabled": true,
+      "email": "ops1@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Ops",
+      "lastName": "1",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ops"
+      ]
+    },
+    {
+      "id": "01954a5e-3000-7000-8000-000000000002",
+      "username": "admin1",
+      "enabled": true,
+      "email": "admin1@quickcart.local",
+      "emailVerified": true,
+      "firstName": "Admin",
+      "lastName": "1",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "admin",
+        "ops"
+      ]
+    }
+  ]
+}

@@ -63,3 +63,15 @@ Services without a DataSource (tracking-service) get these defaults but no outbo
 Testcontainers IT: write 1,000 outbox rows across 50 keys from concurrent threads, run 2 relays concurrently
 (each with its own producer), assert every event published, per-key order preserved, no row published twice
 by the relays' bookkeeping. The original row-lock design fails this test (ADR-0007).
+
+## web-support (added in 3.2, ADR-0012)
+Servlet services' edge concerns, auto-configured (`WebSupportAutoConfiguration`, off in reactive apps):
+- `QuickcartSecurity.build(http, rules)` — the shared resource-server chain; services pass only their own rules.
+  Health/info/prometheus and ERROR/ASYNC dispatches open, `/admin/**` ops or admin, anything unlisted denied.
+- `RealmRoleConverter` (`realm_access.roles` → `ROLE_*`), `Roles` constants, ProblemDetail 401 (`UNAUTHENTICATED` /
+  `INVALID_TOKEN`) and 403 (`FORBIDDEN`) with the `WWW-Authenticate` challenge.
+- `CorrelationIdFilter` — `X-Correlation-Id` (safe client value or a UUID) into the MDC and the response.
+- `quickcart.security.allow-query-token` (default false) — `?access_token=` on GET, for EventSource clients.
+- **test-jar:** `TestTokens` (Keycloak-shaped RS256 tokens from a per-JVM key: customer/rider/ops, expired, wrong
+  key/issuer/audience) and `TestJwtDecoderAutoConfiguration`, which every service's tests get just by depending on
+  the test-jar. Tests: `WebSupportIT` (12), `ProductionDecoderIT` (2).

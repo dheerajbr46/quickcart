@@ -20,6 +20,7 @@
     <modules>
         <module>libs/event-contracts</module>
         <module>libs/messaging-support</module>
+        <module>libs/web-support</module>
         <module>services/gateway</module>
         <module>services/order-service</module>
         <module>services/inventory-service</module>
@@ -83,6 +84,18 @@
                 <groupId>com.quickcart</groupId>
                 <artifactId>messaging-support</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.quickcart</groupId>
+                <artifactId>web-support</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.quickcart</groupId>
+                <artifactId>web-support</artifactId>
+                <version>${project.version}</version>
+                <type>test-jar</type>
+                <scope>test</scope>
             </dependency>
         </dependencies>
     </dependencyManagement>
