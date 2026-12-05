@@ -55,7 +55,7 @@ class MockPspIT {
     void setUp() {
         RECEIVER.reset();
         chaos.update(properties.chaos());
-        http = RestClient.builder().baseUrl("http://localhost:" + port)
+        http = RestClient.builder().baseUrl("http://127.0.0.1:" + port)
                 .defaultStatusHandler(status -> true, (request, response) -> { }).build();
     }
 
