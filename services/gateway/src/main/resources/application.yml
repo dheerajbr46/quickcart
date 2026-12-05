@@ -4,6 +4,118 @@ server:
 spring:
   application:
     name: gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Tokens are validated here AND again in every service (defense in depth; JWKS is cached).
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/quickcart}
+          jwk-set-uri: ${KEYCLOAK_JWKS_URI:http://localhost:8180/realms/quickcart/protocol/openid-connect/certs}
+          audiences: quickcart-api
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 1000
+            response-timeout: 10s
+          globalcors:
+            cors-configurations:
+              '[/api/**]':
+                allowed-origins: ${quickcart.gateway.web-origin}
+                allowed-methods: [GET, POST]
+                allowed-headers: [Authorization, Content-Type, Idempotency-Key, X-Correlation-Id]
+                exposed-headers: [X-Correlation-Id, Location, Retry-After, Idempotent-Replayed]
+                max-age: 3600
+          routes:
+            # Placing an order is the one rate-limited call: 5/s per customer (JWT sub), burst 10.
+            - id: orders-place
+              uri: ${quickcart.gateway.order-uri}
+              predicates: [ "Path=/api/orders", "Method=POST" ]
+              filters:
+                - StripPrefix=1
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@principalOrIpKeyResolver}"
+                    redis-rate-limiter.replenishRate: ${quickcart.gateway.order-rate.per-second}
+                    redis-rate-limiter.burstCapacity: ${quickcart.gateway.order-rate.burst}
+                    redis-rate-limiter.requestedTokens: 1
+                - name: CircuitBreaker
+                  args: { name: order-service, fallbackUri: "forward:/fallback/order-service" }
+            - id: orders
+              uri: ${quickcart.gateway.order-uri}
+              predicates: [ "Path=/api/orders,/api/orders/**" ]
+              filters:
+                - StripPrefix=1
+                - name: CircuitBreaker
+                  args: { name: order-service, fallbackUri: "forward:/fallback/order-service" }
+            - id: stores
+              uri: ${quickcart.gateway.inventory-uri}
+              predicates: [ "Path=/api/stores/**" ]
+              filters:
+                - StripPrefix=1
+                - name: CircuitBreaker
+                  args: { name: inventory-service, fallbackUri: "forward:/fallback/inventory-service" }
+            - id: riders
+              uri: ${quickcart.gateway.dispatch-uri}
+              predicates: [ "Path=/api/riders/**" ]
+              filters:
+                - StripPrefix=1
+                - name: CircuitBreaker
+                  args: { name: dispatch-service, fallbackUri: "forward:/fallback/dispatch-service" }
+            - id: payments
+              uri: ${quickcart.gateway.payment-uri}
+              predicates: [ "Path=/api/payments/**" ]
+              filters:
+                - StripPrefix=1
+                - name: CircuitBreaker
+                  args: { name: payment-service, fallbackUri: "forward:/fallback/payment-service" }
+            # Server-sent events: no circuit breaker (its time limiter would cut the stream) and no read
+            # timeout (heartbeats are 15s apart).
+            - id: track
+              uri: ${quickcart.gateway.tracking-uri}
+              predicates: [ "Path=/api/track/{orderId}", "Method=GET" ]
+              filters:
+                - SetPath=/orders/{orderId}/track
+              metadata:
+                response-timeout: -1
+            # PSP callbacks: no JWT; payment-service checks the HMAC signature.
+            - id: psp-webhook
+              uri: ${quickcart.gateway.payment-uri}
+              predicates: [ "Path=/webhooks/psp", "Method=POST" ]
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+  timelimiter:
+    configs:
+      default:
+        timeout-duration: 5s
+
+quickcart:
+  gateway:
+    order-uri: ${ORDER_URI:http://localhost:8081}
+    inventory-uri: ${INVENTORY_URI:http://localhost:8082}
+    payment-uri: ${PAYMENT_URI:http://localhost:8083}
+    dispatch-uri: ${DISPATCH_URI:http://localhost:8084}
+    tracking-uri: ${TRACKING_URI:http://localhost:8085}
+    web-origin: ${WEB_ORIGIN:http://localhost:8085}
+    order-rate:
+      per-second: 5
+      burst: 10
+    # EventSource cannot send headers. Off: the demo page streams with fetch() and an Authorization header.
+    allow-query-token-on-track: false
 
 management:
   endpoints:
