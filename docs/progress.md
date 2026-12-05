@@ -28,7 +28,7 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [x] 2.4 mock-psp chaos knobs — 2026-12-05: knobs existed since 1.6; added tests for decline rate, latency, settlement drops; 404 code `AUTHORIZATION_NOT_FOUND`.
 - [x] 2.5 dispatch failures — 2026-12-05: `OfferExpiryJob`, search deadline → FAILED + `RiderAssignmentFailed`, per-assignment SKIP LOCKED transactions in both jobs; `DispatchFailuresIT` (real jobs, short timings) + 4 DispatchIT tests; mutation-checked.
 - [ ] 2.6 DLT handling
-- [ ] 2.7 invariant checker
+- [x] 2.7 invariant checker — 2026-12-05: `load-tests/check-invariants.sh` (+ `--selftest`), snapshot into a scratch DB, per-DB local checks; `make check-invariants` / `test-invariants`. First run found B27 (test data).
 
 ## Phase 3 — Edge & real-time
 - [ ] 3.1 gateway

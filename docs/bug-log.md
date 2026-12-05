@@ -36,6 +36,7 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 | B24 | 1.10 | environment | Smoke runs "hung": the laptop slept mid-run | smoke uses server time, curl timeouts, `caffeinate -s` |
 | B25 | 1.7 → 2.3 | correctness (latent) | A void answered by *any* 404 marked the payment VOIDED ("nothing held") | only the PSP's `AUTHORIZATION_NOT_FOUND` code counts; test with and without it |
 | B26 | 2.3 | test | Resolver ITs all "PSP unavailable": stubs expected `:` but the client sent `%3A` | stubs accept both; mock-psp test proves it decodes `%3A` |
+| B27 | 2.7 | data (found by the checker) | A CAPTURED payment with no order in the dev database | left by the 1.7 manual check; kept (ledger is append-only); explained, not hidden |
 
 ## Details
 
@@ -178,6 +179,15 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 - **Fix:** stubs match `(:|%3A)`. Because the real PSP must also accept the encoded form, `MockPspIT` sends the
   encoded URI and checks the lookup succeeds. Lesson: a stub that disagrees with the real server hides bugs in both
   directions; test the real server for the same wire format.
+
+### B27 — Captured payment with no order (found by the invariant checker on its first run, 2.7)
+- **Symptom:** `captured_without_pickup | b1ba19ff-… | order missing`.
+- **Root cause:** in task 1.7 I verified payment-service against the real mock-psp by sending `AuthorizePayment` /
+  `CapturePayment` straight to Kafka for made-up order ids (customer `c1`); no order, reservation or assignment
+  exists for them. Not a defect in the services.
+- **Decision:** left in place. The ledger is append-only by design, and an operator tool that "cleans up" findings
+  would hide real ones. A fresh environment (`make down` + volume removal) starts clean. Lesson: verify through the
+  real entry point (POST /orders) or mark test data, otherwise it pollutes every later check.
 
 ## Known limitations (deliberate, tracked)
 - A rider who declined or let an offer expire is never re-offered that order; if every nearby rider passes, the order waits for new riders until the 10-minute search deadline, then fails and is cancelled.

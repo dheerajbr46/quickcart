@@ -1,0 +1,15 @@
+# check_name|id expected from selftest-fixture.sql (order does not matter)
+stuck_order|00000000-0000-0000-0000-000000000002
+stuck_order|00000000-0000-0000-0000-000000000003
+stuck_order|00000000-0000-0000-0000-000000000005
+stuck_order|00000000-0000-0000-0000-000000000007
+cancelled_reservation_not_released|00000000-0000-0000-0000-000000000011
+cancelled_payment_not_voided|00000000-0000-0000-0000-000000000011
+cancelled_assignment_open|00000000-0000-0000-0000-000000000011
+journal_entries_per_capture|00000000-0000-0000-0000-000000000014
+delivered_payment_not_captured|00000000-0000-0000-0000-000000000021
+delivered_reservation_not_committed|00000000-0000-0000-0000-000000000021
+delivered_assignment_not_delivered|00000000-0000-0000-0000-000000000021
+journal_entries_per_capture|00000000-0000-0000-0000-000000000022
+captured_without_pickup|00000000-0000-0000-0000-000000000031
+payment:unbalanced_journal|journal-1

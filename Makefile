@@ -1,6 +1,6 @@
 COMPOSE = docker compose -f infra/docker-compose.yml --env-file .env
 
-.PHONY: up down logs topics reset verify apps apps-stop smoke check-isolation
+.PHONY: up down logs topics reset verify apps apps-stop smoke check-isolation check-invariants test-invariants
 
 # Compose is run with --env-file .env, so every compose target needs the file to exist.
 .env:
@@ -43,5 +43,13 @@ apps-stop:
 # One order end to end; exit 0 only if it reaches DELIVERED within 2 minutes.
 smoke:
 	load-tests/smoke.sh
+
+# Cross-service invariants over all four databases (exit 1 on violations). Run after every chaos/load run.
+check-invariants: .env
+	load-tests/check-invariants.sh
+
+# Proves every invariant check fires: fixture + corruptions inside rolled-back transactions. Needs `make up`.
+test-invariants: .env
+	load-tests/check-invariants.sh --selftest
 
 # Claude Code: add up-all (apps profile), otel-agent, k8s-up targets as phases require.

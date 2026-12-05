@@ -38,3 +38,25 @@ Invariant checker `load-tests/check-invariants.sql` (run after every scenario):
 - every DELIVERED order: payment CAPTURED, reservation COMMITTED
 - ledger: Σ debits = Σ credits
 (Cross-DB: run per DB and join in a small script, or use a tiny Java/JBang checker.)
+
+### Implementation (task 2.7) — `make check-invariants`, `make test-invariants`
+- `load-tests/check-invariants.sh` copies a small snapshot from each service database into a throwaway database
+  (`invariants_check`, dropped afterwards) and runs `load-tests/check-invariants.sql` there; exit 0 = all hold,
+  1 = violations listed, 2 = could not run. It connects as the Postgres superuser via the container: an operator
+  tool, so database-per-service isolation for service users is unchanged.
+- Invariants local to one service run inside that database as one statement (one consistent snapshot):
+  `load-tests/invariants/local-<service>.sql`. Cross-service invariants join the snapshot and ignore anything
+  changed within `GRACE` seconds (default 60), because the four copies are taken at slightly different moments
+  and events between services are in flight.
+- Checks: stuck orders (saga deadline passed + grace; no deadline in PENDING/STOCK_RESERVED/CONFIRMED; CANCELLING >
+  `CANCELLING_MAX`; RIDER_ASSIGNED/PICKED_UP over the alert-only limits); CANCELLED → reservation RELEASED/EXPIRED,
+  payment VOIDED/AUTH_FAILED, assignment CANCELLED/FAILED (or none); DELIVERED → CAPTURED, COMMITTED, DELIVERED;
+  captured without pickup; exactly one journal entry per capture and none otherwise. Local: unbalanced journal,
+  journal without lines, payment unresolved past the resolver window, `reserved` ≠ quantity held by reservations,
+  oversold (`reserved > on_hand`, also a DB constraint), expired holds, busy rider without a matching open
+  assignment and vice versa, offers/searches the dispatch jobs should have handled, outbox backlog in every DB.
+- `--selftest`: (1) a fixture with one good and one bad case per cross-service check, compared with
+  `invariants/selftest-expected.txt` (14 violations, no others); (2) each local check against the real databases
+  inside a transaction that corrupts one row and is rolled back.
+- First real run (2026-12-05, after smoke runs and PSP chaos runs): 12 orders, ledger 74299 = 74299, one violation:
+  a CAPTURED payment with no order — left by the task-1.7 manual check that sent commands straight to Kafka (B27).
