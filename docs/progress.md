@@ -22,8 +22,8 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [x] 1.10 e2e smoke — 2026-12-04: `make apps` + `make smoke` (bash + curl + jq); happy path DELIVERED in 23s, decline path CANCELLED in 1s; cross-service state verified. Phase 1 done.
 
 ## Phase 2 — Failure handling
-- [ ] 2.1 timeouts + compensation tracking
-- [ ] 2.2 late replies
+- [x] 2.1 timeouts + compensation tracking — 2026-12-05: SagaTimeoutScanner, per-saga tx locking the orders row first (ADR-0009); concurrent scanners time out each saga once (mutation-verified).
+- [x] 2.2 late replies — 2026-12-05: `SagaTimeoutIT` drives every late-reply rule after real timeouts and checks the compensation commands in the outbox.
 - [ ] 2.3 payment resilience + AUTH_UNKNOWN
 - [ ] 2.4 mock-psp chaos knobs
 - [ ] 2.5 dispatch failures

@@ -46,6 +46,22 @@ Accept orders, own order lifecycle, orchestrate the saga. Full saga rules: `docs
 - Metrics: `quickcart.orders.status{status}`, `quickcart.saga.duration{outcome}`, `quickcart.saga.stale_reply{type,status}`,
   `quickcart.saga.late_reply{type}`, `quickcart.saga.duplicate_reply{type}`.
 
+## Implementation decisions (tasks 2.1–2.2)
+- `SagaTimeoutScanner` (every `quickcart.order.saga.scan-interval`, default 1s; `scanner-enabled`, `scan-batch-size`)
+  → `OrderSagaOrchestrator.timeOut(orderId)`: one transaction per saga, `orders` row locked first with
+  `SKIP LOCKED` and the deadline re-checked (ADR-0009). Then the pure `Order.onTimeout`, version-checked save, outbox.
+- Timeouts: PENDING → CANCELLED (+ defensive ReleaseStock); STOCK_RESERVED → CANCELLING {VoidPayment, ReleaseStock};
+  CONFIRMED → CANCELLING {CancelAssignment, VoidPayment, ReleaseStock}; RIDER_ASSIGNED / PICKED_UP → alert only
+  (WARN + `quickcart.saga.timeouts{step}`), the deadline is cleared so it fires once and the rider can still finish.
+- Metrics: `quickcart.saga.timeouts{step}`, `quickcart.saga.timeout_errors`.
+- `SagaTimeoutIT` (14 tests, 1s step timeouts, scheduled scanner running): every step-table row, every late-reply
+  rule after a real timeout, ReservationExpired in CONFIRMED / RIDER_ASSIGNED / STOCK_RESERVED, acks, and two explicit
+  scanners racing the scheduled one over 40 due sagas → each timed out exactly once, no errors. Mutation: removing
+  `for update … skip locked` fails that test 3/3 (version conflicts).
+- Known limit: CANCELLING has no deadline. Compensations are idempotent and always acknowledged, and the outbox and
+  at-least-once delivery mean they are not lost; an order stuck in CANCELLING (e.g. a command dead-lettered by a
+  participant) is caught by the invariant checker (2.7), not re-sent automatically.
+
 ## Security
 - `customerId` comes from the JWT `sub` claim (gateway forwards the token; service validates as resource server).
 - Customers only see their own orders; role `ops` sees all.

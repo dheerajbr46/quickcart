@@ -22,7 +22,11 @@ public record OrderProperties(
             @DefaultValue("10m") Duration assignRiderTimeout,
             @DefaultValue("30m") Duration pickupTimeout,
             @DefaultValue("60m") Duration deliveryTimeout,
-            @DefaultValue("300") int holdSeconds) {
+            @DefaultValue("300") int holdSeconds,
+            /** How often the timeout scanner looks for sagas past their step deadline. */
+            @DefaultValue("1s") Duration scanInterval,
+            @DefaultValue("100") int scanBatchSize,
+            @DefaultValue("true") boolean scannerEnabled) {
 
         public SagaTimeouts timeouts() {
             return new SagaTimeouts(reserveStockTimeout, authorizePaymentTimeout, assignRiderTimeout, pickupTimeout,

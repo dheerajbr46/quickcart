@@ -9,11 +9,14 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.quickcart.contracts.EnvelopeFactory;
 import com.quickcart.contracts.EventEnvelope;
 import com.quickcart.messaging.outbox.IdempotentHandler;
 import com.quickcart.order.domain.Order;
+import com.quickcart.order.domain.ReplyOutcome;
+import com.quickcart.order.domain.SagaStep;
 import com.quickcart.order.domain.Transition;
 import com.quickcart.order.persistence.OrderRepository;
 import com.quickcart.order.persistence.OrderRepository.VersionedOrder;
@@ -74,6 +77,36 @@ public class OrderSagaOrchestrator {
         orders.update(order, loaded.get().version());
         sagaOutbox.write(order, transition, envelope.eventId(), now);
         record(order, transition, envelope.eventType(), loaded.get().createdAt(), now);
+    }
+
+    /**
+     * The timeout path for one saga (rule 2), in its own transaction: lock the order if still due, decide
+     * (pure domain), save, outbox. Returns false if there was nothing to do. A reply racing with this either is
+     * skipped by the lock (and the next scan re-checks) or waits for it and then fails its version check.
+     */
+    @Transactional
+    public boolean timeOut(UUID orderId) {
+        Instant now = clock.instant();
+        if (!orders.lockIfDue(orderId, now)) {
+            return false;
+        }
+        VersionedOrder loaded = orders.load(orderId).orElseThrow();
+        Order order = loaded.order();
+        SagaStep step = order.saga().step();
+        Transition transition = order.onTimeout(now);
+
+        orders.update(order, loaded.version());   // also persists a cleared deadline (ALERT fires once)
+        sagaOutbox.write(order, transition, null, now);
+        if (transition.outcome() == ReplyOutcome.NOT_DUE) {
+            return false;
+        }
+        meters.counter("quickcart.saga.timeouts", "step", step.name()).increment();
+        if (transition.outcome() == ReplyOutcome.ALERT) {
+            log.warn("Order {} is overdue in {} ({}); no automatic cancel after a rider has it", orderId, order.status(),
+                    transition.reason());
+        }
+        record(order, transition, "Timeout", loaded.createdAt(), now);
+        return true;
     }
 
     private void record(Order order, Transition transition, String replyType, Instant createdAt, Instant now) {

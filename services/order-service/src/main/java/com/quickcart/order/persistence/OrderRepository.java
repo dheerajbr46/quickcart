@@ -95,6 +95,26 @@ public class OrderRepository {
                 rs.getObject("created_at", OffsetDateTime.class).toInstant()), orderId).stream().findFirst();
     }
 
+    /** Sagas past their step deadline, oldest first. Not locked: {@link #lockIfDue} locks and re-checks each one. */
+    public List<UUID> dueSagas(Instant now, int limit) {
+        return jdbc.queryForList("select order_id from saga_instance where step_deadline <= ? order by step_deadline limit ?",
+                UUID.class, timestamp(now), limit);
+    }
+
+    /**
+     * Locks the order if its deadline is still due; false if it is not due any more (handled by someone else) or
+     * another transaction holds it (SKIP LOCKED: a reply or another scanner is working on it, the next scan will
+     * see the result). Locks the {@code orders} row, the same row reply handling locks first, so a scanner and a
+     * reply can never deadlock.
+     */
+    public boolean lockIfDue(UUID orderId, Instant now) {
+        return !jdbc.queryForList("""
+                select o.id from orders o join saga_instance s on s.order_id = o.id
+                 where o.id = ? and s.step_deadline <= ?
+                   for update of o skip locked
+                """, UUID.class, orderId, timestamp(now)).isEmpty();
+    }
+
     /** Saves a changed order; fails if someone else saved it since it was loaded. */
     public void update(Order order, long expectedVersion) {
         int updated = jdbc.update("""

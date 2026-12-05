@@ -50,9 +50,10 @@ order_status_history(id bigserial, order_id uuid, from_status text, to_status te
 ## Orchestrator rules
 1. **One transaction per reply:** load order + saga with optimistic lock → validate transition →
    update state → write next command(s) + `OrderStatusChanged` to outbox → mark event processed.
-2. **Timeout scanner:** `@Scheduled(fixedDelay = 1s)` selects
-   `saga_instance where step_deadline < now() for update skip locked limit 100` and triggers
-   the timeout path. Safe with multiple order-service instances.
+2. **Timeout scanner:** `@Scheduled(fixedDelay = 1s)` reads up to 100 due order ids (no lock), then times out
+   each in its own transaction: lock the `orders` row `for update skip locked` with the deadline re-checked, then
+   the timeout path. Same lock order as reply handling (no deadlock), one saga's failure doesn't roll back the
+   others, safe with multiple order-service instances (ADR-0009).
 3. **Late replies:** a reply that doesn't match the current step is NOT an error:
    - `PaymentAuthorized` arriving while CANCELLING/CANCELLED → send `VoidPayment` (money must never be stuck).
    - `StockReserved` while CANCELLED → send `ReleaseStock`.
