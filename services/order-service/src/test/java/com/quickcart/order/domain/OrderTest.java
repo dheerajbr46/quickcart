@@ -214,6 +214,8 @@ class OrderTest {
                 new Money(9900, "INR"), new Money(2500, "INR"), "tok_visa", SagaTimeouts.DEFAULT, T0);
 
         assertThat(placed.order().status()).isEqualTo(PENDING);
+        assertThat(placed.transition().from()).isNull();
+        assertThat(placed.transition().statusChanged()).isTrue();
         assertThat(placed.order().saga()).isEqualTo(new SagaInstance(SagaStep.RESERVE_STOCK, T0.plusSeconds(10), Set.of()));
         assertThat(placed.transition().commands())
                 .containsExactly(new ReserveStock(ID, STORE, List.of(new LineItem("FLASH-001", 1)), 300));

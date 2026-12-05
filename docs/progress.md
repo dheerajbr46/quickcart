@@ -13,7 +13,7 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [x] 1.1 inventory: schema, seed, read APIs — 2026-12-04: 3 stores, 51 SKUs (FLASH-001 = 100 each), nearest/products/prices/restock, Redis catalog cache with Postgres fallback.
 - [x] 1.2 inventory: reservation commands + expiry + concurrency ITs — 2026-12-04: conditional UPDATE, SKU lock order, expiry job, all spec ITs + Kafka round trip; mutants (read-check-write, unsorted) caught.
 - [x] 1.3 order: domain state machine — 2026-12-04: pure Order.apply/onTimeout → Transition; 47 unit tests (full table, late replies, absorbing terminals); 4 mutants caught. Saga doc clarified: ReservationExpired in RIDER_ASSIGNED cancels; stale replies never throw.
-- [ ] 1.4 order: API + idempotency + inventory client
+- [x] 1.4 order: API + idempotency + inventory client — 2026-12-04: per-customer idempotency (ADR-0008), Resilience4j retry+breaker, 14 ITs over a real HTTP fake; E2E smoke against real inventory found the offset-reset bug.
 - [ ] 1.5 order: saga orchestrator
 - [ ] 1.6 mock-psp
 - [ ] 1.7 payment: authorize/capture/void + ledger
@@ -56,3 +56,7 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - 2026-12-04: outbox relay uses key buckets + advisory locks instead of row locks; rows ordered by `seq` (ADR-0007).
 - 2026-12-04: services must include `classpath:db/messaging` in `spring.flyway.locations`.
 - 2026-12-04: local Postgres is published on host port 5442 (5432/5433 taken by local installs).
+- 2026-12-04: consumers default to `auto.offset.reset=earliest`. The 1.4 end-to-end smoke test showed a new
+  `inventory-service` group skipping a ReserveStock published just before it was assigned partitions (Kafka's
+  default is `latest`). The lib's ITs had masked it by setting `earliest` in their own config; now they test the default.
+- 2026-12-04: idempotency keys are unique per customer, not globally (ADR-0008).

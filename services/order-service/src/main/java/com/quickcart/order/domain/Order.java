@@ -93,8 +93,7 @@ public final class Order {
                 paymentMethodToken, timeouts, OrderStatus.PENDING, SagaStep.RESERVE_STOCK,
                 now.plus(timeouts.reserveStock()), Set.of(), null, null);
         ReserveStock reserve = new ReserveStock(id, storeId, order.items, timeouts.holdSeconds());
-        return new Placed(order, new Transition(OrderStatus.PENDING, OrderStatus.PENDING, List.of(reserve),
-                ReplyOutcome.APPLIED, "PLACED"));
+        return new Placed(order, new Transition(null, OrderStatus.PENDING, List.of(reserve), ReplyOutcome.APPLIED, "PLACED"));
     }
 
     /** Rebuilds an order from storage. */

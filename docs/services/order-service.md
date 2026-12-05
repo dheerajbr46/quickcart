@@ -21,6 +21,19 @@ Accept orders, own order lifecycle, orchestrate the saga. Full saga rules: `docs
 - Totals: `itemsSubtotal = Σ price × qty`; `deliveryFee` from config (default 2500 paise); `total = subtotal + fee`.
 - Max 20 line items, max qty 10 per SKU (validation).
 
+## Implementation decisions (task 1.4)
+- Idempotency: unique `(customer_id, idempotency_key)` + `ON CONFLICT DO NOTHING` (ADR-0008). Replays return
+  `202` with header `Idempotent-Replayed: true` and the order's *current* status. Remote calls happen before
+  the transaction; the transaction only writes order + saga + history + outbox.
+- Placement is recorded as a transition `null → PENDING` (history row + `OrderStatusChanged` with `fromStatus=null`).
+- Prices come from inventory, never from the client, and are frozen in `items`. Unknown SKU → 422
+  `PRODUCT_NOT_AVAILABLE`; quoted availability < quantity → 409 `OUT_OF_STOCK` (fail fast; the reservation is
+  still the authority). Inventory down/slow/circuit open → 503 `INVENTORY_UNAVAILABLE` with `Retry-After: 2`.
+- Resilience4j: Retry(max 3 attempts, 50ms) wraps CircuitBreaker(20-call window, 50%, 5s open). Only
+  `InventoryUnavailableException` is retried; an open breaker fails fast; unexpected 4xx are ignored by the breaker.
+- `GET /orders/{id}` answers 404 for another customer's order (ids cannot be probed).
+- `customerId` comes from header `X-Customer-Id` until Phase 3 (JWT).
+
 ## Security
 - `customerId` comes from the JWT `sub` claim (gateway forwards the token; service validates as resource server).
 - Customers only see their own orders; role `ops` sees all.

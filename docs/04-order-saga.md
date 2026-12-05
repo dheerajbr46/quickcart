@@ -30,10 +30,14 @@ No cancellation after `RIDER_ASSIGNED` in v1 (customer cancel is a stretch goal)
 
 ## Persistence
 ```sql
-orders(id uuid pk, customer_id text, store_id uuid, status text, total_minor bigint, currency text,
-       items jsonb, dropoff_lat double precision, dropoff_lng double precision,
+orders(id uuid pk, customer_id text, store_id uuid, status text,
+       items jsonb,                                   -- [{sku, quantity, unitPriceMinor}], prices frozen at placement
+       items_subtotal_minor bigint, delivery_fee_minor bigint, total_minor bigint, currency text,
+       pickup_lat, pickup_lng,                        -- store location, needed for AssignRider
+       dropoff_lat double precision, dropoff_lng double precision,
        payment_method_token text, cancel_reason text, rider_id uuid,
-       idempotency_key text unique, request_hash text, version bigint, created_at, updated_at)
+       idempotency_key text, request_hash text, version bigint, created_at, updated_at,
+       unique (customer_id, idempotency_key))          -- per customer, see ADR-0008
 
 saga_instance(order_id uuid pk, current_step text, step_deadline timestamptz,
               pending_compensations text[],  -- e.g. {VOID_PAYMENT, RELEASE_STOCK}
