@@ -10,7 +10,7 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [x] 0.5 CI + README skeleton — 2026-12-04: GitHub Actions (JDK 21, Maven cache, verify, test reports); README with placeholder badge owner.
 
 ## Phase 1 — Happy path
-- [ ] 1.1 inventory: schema, seed, read APIs
+- [x] 1.1 inventory: schema, seed, read APIs — 2026-12-04: 3 stores, 51 SKUs (FLASH-001 = 100 each), nearest/products/prices/restock, Redis catalog cache with Postgres fallback.
 - [ ] 1.2 inventory: reservation commands + expiry + concurrency ITs
 - [ ] 1.3 order: domain state machine
 - [ ] 1.4 order: API + idempotency + inventory client

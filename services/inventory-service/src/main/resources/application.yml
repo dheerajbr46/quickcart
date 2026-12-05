@@ -4,13 +4,28 @@ server:
 spring:
   application:
     name: inventory-service
+  profiles:
+    default: local
+  flyway:
+    locations: classpath:db/migration,classpath:db/messaging
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus,metrics
   endpoint:
     health:
       probes:
         enabled: true
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+quickcart:
+  inventory:
+    catalog-cache-ttl: 30s
+    store-cache-ttl: 30s
