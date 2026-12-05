@@ -1,0 +1,168 @@
+# Bug and issue log
+
+Every bug, spec error and process failure found while building QuickCart, with root cause, fix, and what stops it
+from coming back. "Guard" names a test or check that fails if the bug returns. Where a guard was checked by
+mutation (re-introducing the bug and watching the guard fail), it says so.
+
+Status: **all entries resolved** except where marked *open* (one: B21 root cause unknown, mitigated).
+
+## Summary
+
+| # | Phase | Area | Bug | Guard |
+|---|---|---|---|---|
+| B1 | 0.2 | infra | Any service user could connect to any database | `make check-isolation` (negative control verified) |
+| B2 | 0.2 | infra | `rider.locations.DLT` topic missing | kafka-init topic list |
+| B3 | 0.2 | infra | 1-hour location retention not effective | topic config `segment.ms` |
+| B4 | 0.2 | infra | Postgres healthcheck passed while init was still running | compose healthcheck over TCP |
+| B5 | 0.3 | contracts | A message missing a list field failed to deserialize → DLT | `EnvelopeJsonTest.missingListField_becomesEmptyList` |
+| B6 | 0.3 | contracts | "Add fields only" evolution rule was incomplete (primitives) | rule in `03-events.md` |
+| B7 | 0.4 | messaging | **Spec bug:** row-lock relays publish one key's events out of order | `OutboxRelayConcurrencyIT` (old design fails 6/6) |
+| B8 | 0.4 | messaging | **Spec bug:** `order by created_at` undefined within a transaction | `seq` identity column; same IT |
+| B9 | 0.4 | messaging | Wrong claim in my own code comment about DLT partitions | `KafkaDefaultsIT` dead-letter test |
+| B10 | 1.4 | messaging | New consumer groups started at `latest` and skipped a command | `KafkaDefaultsIT` asserts the default |
+| B11 | 1.3 | order | **Spec issue:** stale saga replies threw → retries + DLT of harmless duplicates | `OrderTest` STALE cases |
+| B12 | 1.5 | order | Concurrent replies for one order could lose an update | `SagaFlowIT` concurrent compensation acks (mutation-verified) |
+| B13 | 1.2 | inventory | Multi-row stock updates could deadlock; read-check-write oversells | `ReservationIT` (both mutation-verified) |
+| B14 | 1.6/1.7 | config | Unset `PSP_WEBHOOK_SECRET` bound as literal text; app started | `WebhookSecretRequiredTest` ×2 (mutation-verified) |
+| B15 | 1.7 | payment | JDK client's h2c upgrade reset by Jetty: every PSP call looked like an outage | `PaymentFlowIT` (WireMock) |
+| B16 | 1.7 | payment | Text-block SQL concatenation produced `returningid` | `PaymentFlowIT` |
+| B17 | 1.7 | payment | Append-only trigger error surfaced as `BadSqlGrammarException` | `PaymentFlowIT` asserts `DataIntegrityViolationException` |
+| B18 | 1.7 | tests | `NewTopic` bean name clashed with the `PaymentEvents` component | context starts in every IT |
+| B19 | 1.9 | simulator | A `JsonMapper` @Bean replaced Boot's and broke ProblemDetail JSON | `RiderSimulatorIT` asserts top-level `code` |
+| B20 | 1.3–1.5 | tests | Tests that could not fail (wrong probe, weak concurrency test, unit test failing for the wrong reason) | replaced; each new test mutation-verified |
+| B21 | 1.7 | tests | *Open:* MockPspIT got HTML instead of JSON in one full build | diagnostics in the test; not reproduced since |
+| B22 | 1.7 | process | Commit `550fc91` made while the full build was red | commits gated on `verify &&` |
+| B23 | 1.x | process | Mutation runs gave false results (missing `-am`, zsh variable-as-command) | baseline-must-pass rule |
+| B24 | 1.10 | environment | Smoke runs "hung": the laptop slept mid-run | smoke uses server time, curl timeouts, `caffeinate -s` |
+
+## Details
+
+### B1 — Database-per-service was not enforced (0.2)
+- **Symptom:** `order_svc` could open `payment_db`, and so on: "one database per service" existed only on paper.
+- **Root cause:** Postgres grants `CONNECT` on every new database to `PUBLIC`. Separate databases do not isolate anything by themselves.
+- **Fix:** `REVOKE CONNECT ON DATABASE <db> FROM PUBLIC` for all four (`infra/postgres/init.sql`); owners keep access.
+- **Guard:** `infra/check-db-isolation.sh` (`make check-isolation`) tries all 16 user × database combinations.
+  Verified both ways: passes on the real setup, fails after `GRANT CONNECT ON DATABASE payment_db TO order_svc`.
+
+### B2 — Missing dead-letter topic for locations (0.2)
+- **Symptom:** `rider.locations.DLT` was not created; a poison ping would have had nowhere to go.
+- **Fix:** created by `kafka-init` with the other `.DLT` topics.
+
+### B3 — Location retention not effective (0.2)
+- **Root cause:** Kafka only deletes *closed* log segments. With the default 7-day segment roll, `retention.ms=1h` did nothing in practice.
+- **Fix:** `segment.ms` = 10 minutes on `rider.locations`. Actual retention can run slightly over an hour (documented).
+
+### B4 — Postgres "healthy" before init finished (0.2)
+- **Root cause:** during first start the image runs init scripts against a temporary server that listens only on the Unix socket; `pg_isready` over the socket passed then.
+- **Fix:** healthcheck over TCP (`pg_isready -h 127.0.0.1`), which only opens after init completes.
+
+### B5 — Missing list field crashed deserialization (0.3)
+- **Symptom:** a `StockReservationFailed` without `unavailableSkus` failed to deserialize and would be dead-lettered, breaking "tolerate older messages".
+- **Fix:** missing lists become empty lists in the records' compact constructors.
+- **Guard:** `EnvelopeJsonTest.missingListField_becomesEmptyList`.
+
+### B6 — Schema evolution rule incomplete (0.3)
+- **Root cause:** Jackson 3 rejects a message that lacks a *primitive* field, so "add fields only" breaks old producers if the new field is `int`.
+- **Fix:** rule added to `docs/03-events.md`: added fields must be nullable reference types (`Integer`, not `int`).
+
+### B7 — Spec bug: relays lose per-key order (0.4)
+- **Symptom:** the spec's relay (`select … for update skip locked limit 200`) with two instances published e.g. `…9, 14, 15, 10…` for one key.
+- **Root cause:** row locks split work *by row*; ordering is needed *by key*. Relay A locks rows 1–200 (incl. `ReserveStock` for order X), relay B skips them and locks 201–400 (incl. `ReleaseStock` for X) and can publish first.
+- **Fix:** ADR-0007. Rows carry `bucket = floorMod(key.hashCode(), 8)`; a relay takes a bucket with `pg_try_advisory_xact_lock`, sends that bucket's rows in `seq` order, stops at the first failure.
+- **Guard:** `OutboxRelayConcurrencyIT` (1,000 rows, 50 keys, 2 relays). The original design failed 6/6 runs; the bucket design passed 5/5. The test first caught it only 2/3 times, so batches were made smaller until it was reliable.
+
+### B8 — Spec bug: `created_at` cannot order rows (0.4)
+- **Root cause:** `now()` is fixed for the whole transaction, so e.g. `VoidPayment` and `ReleaseStock` written together share a timestamp.
+- **Fix:** `seq bigint generated always as identity`; the relay orders by `seq`.
+
+### B9 — My wrong assumption about dead-letter partitions (0.4)
+- **Claim:** "the default recoverer reuses the source partition (0–5), so a 1-partition DLT would fail."
+- **Test result:** a mutant using Spring's default routing *passed*: Spring checks the partition exists and lets Kafka choose otherwise. The code comment was corrected; explicit routing kept but documented as not required.
+- **Lesson:** verify claims in comments with a test, the same way as code.
+
+### B10 — Consumers skipped messages published before they joined (1.4)
+- **Symptom:** in the first end-to-end run, inventory never reserved stock for the first order.
+- **Root cause:** a new consumer group starts at `auto.offset.reset=latest` (Kafka's default). The `ReserveStock` was written before inventory's group was assigned partitions, so it was skipped forever. The library's ITs set `earliest` in their own config and masked it.
+- **Fix:** `MessagingKafkaAutoConfiguration` defaults consumers to `earliest` unless configured (`ee9d25b`). Safe because consumers are idempotent.
+- **Guard:** `KafkaDefaultsIT` now asserts the library default, and the test config no longer sets it. Verified by deleting the group and watching it reprocess.
+
+### B11 — Spec issue: stale replies threw (1.3)
+- **Root cause:** the spec's `IllegalStateTransition` on a reply that doesn't fit the state would make the listener retry 3× and dead-letter a harmless duplicate or late reply.
+- **Fix:** `Order.apply` returns a `Transition` with outcome `STALE` (also `ACK`, `LATE`, `ALERT`); logged and counted, never thrown. Docs updated.
+- **Guard:** `OrderTest` (47 cases, parameterized transition table).
+
+### B12 — Lost updates between concurrent saga replies (1.5)
+- **Root cause:** replies for one order arrive on three topics (inventory, payment, dispatch), so two listener threads can process them at once. Two compensation acks both read `pending = {VOID_PAYMENT, RELEASE_STOCK}`, each removes one, last write wins → one ack lost → order stuck in CANCELLING.
+- **Fix:** every reply, even an ack or stale one, bumps `orders.version` with an optimistic check; the loser gets `OptimisticLockingFailureException`, rolls back (dedupe row too) and is redelivered.
+- **Guard:** `SagaFlowIT` sends three compensation acks in parallel, repeatedly; removing the version check loses an ack in the first round (mutation-verified).
+
+### B13 — Deadlock and oversell risks in stock updates (1.2)
+- **Deadlock:** a multi-row `UPDATE … FROM` locks rows in an unspecified order; two orders for {A, B} and {B, A} can deadlock. Fix: update one SKU at a time in SKU order everywhere (reserve, release, commit, expire).
+- **Oversell:** read-check-write lets two buyers both see 1 unit. Fix: conditional `UPDATE … SET reserved = reserved + ? WHERE on_hand - reserved >= ?`; plus a `CHECK (reserved <= on_hand)` backstop.
+- **Guard:** `ReservationIT`: 200 concurrent buyers for 100 units → exactly 100 succeed; opposite-order test. Both mutants caught (read-check-write oversells, stopped only by the CHECK; removing the sort deadlocks).
+
+### B14 — Missing secret did not stop startup (1.6 / 1.7)
+- **Symptom:** with `PSP_WEBHOOK_SECRET` unset, mock-psp started and signed webhooks with the HMAC key `"${PSP_WEBHOOK_SECRET}"`.
+- **Root cause:** an unresolvable `${VAR}` placeholder (no default) is left as literal text when binding, which satisfies `@NotBlank`.
+- **Fix:** `${PSP_WEBHOOK_SECRET:}` (empty default) + `@NotBlank` in mock-psp and payment-service: startup fails with a clear message.
+- **Guard:** `WebhookSecretRequiredTest` in both modules loads the real `application.yml`. Mutation-verified: reverting to `${PSP_WEBHOOK_SECRET}` fails the test.
+
+### B15 — HTTP/2 upgrade reset by the server (1.7)
+- **Symptom:** every PSP call in tests failed, so every authorization looked like an outage (`PSP_UNAVAILABLE`).
+- **Root cause:** the JDK `HttpClient` defaults to HTTP/2 and tries an h2c upgrade on plain HTTP; Jetty (WireMock) answered with `RST_STREAM`.
+- **Fix:** pin `HttpClient.Version.HTTP_1_1` for the PSP client (and the simulator's dispatch client).
+- **Guard:** every `PaymentFlowIT` test calls WireMock through that client.
+
+### B16 — SQL glued together without a space (1.7)
+- **Root cause:** the `COLUMNS` text block has its incidental indentation stripped, so it starts with `id`; the
+  `returning` keyword was glued to it without a space (`returningid, order_id, …`). Text blocks also strip
+  trailing spaces on each line, so a space at the end of a line cannot be relied on either.
+- **Fix:** `""" + " returning " + COLUMNS` with explicit spaces on both sides.
+
+### B17 — Append-only violation looked like a SQL bug (1.7)
+- **Root cause:** the trigger's `raise exception` used the default SQLSTATE `P0001`, which Spring translates to `BadSqlGrammarException`.
+- **Fix:** `using errcode = 'restrict_violation'` → `DataIntegrityViolationException`, which is what it is.
+- **Guard:** `PaymentFlowIT` asserts the exception type and the trigger message for UPDATE and DELETE.
+
+### B18 — Bean name clash in test infrastructure (1.7)
+- `NewTopic paymentEvents()` had the same bean name as the `PaymentEvents` component. Renamed to `paymentEventsTopic`.
+
+### B19 — Declaring a `JsonMapper` bean broke error responses (1.9)
+- **Symptom:** ProblemDetail rendered as `{"properties":{"code":…}}` instead of a top-level `code`.
+- **Root cause:** Boot's mapper backs off when the app defines its own `JsonMapper`; the replacement lacked Boot's customizations, including the ProblemDetail mixin.
+- **Fix:** the wire mapper is a constant (`WireJson.MAPPER`), not a bean. Searched all modules; no other one defines a mapper bean.
+- **Guard:** `RiderSimulatorIT` asserts `code` at the top level.
+
+### B20 — Tests that could not fail (1.3–1.5)
+- A `SagaFlowIT` probe counted `processedReplies` in a way that passed regardless; replaced by checking `orders.version == 8`.
+- The first concurrency test for saga replies did not create real contention; replaced with the parallel compensation-acks test, then proven by mutation (B12).
+- A contracts unit test meant to check a missing `eventId` failed earlier because its JSON also lacked `version`; fixed so it tests what its name says.
+- **Rule since:** every test that protects a concurrency or safety property is mutation-checked.
+
+### B21 — MockPspIT got HTML instead of JSON once (1.7) — *open (mitigated)*
+- **Symptom:** in one `clean verify`, all 11 MockPspIT tests failed within milliseconds with `Unexpected character ('<')`: every response body was HTML. The module passed alone, and the full build passed before and after.
+- **Root cause:** not established. Something other than the app (or the app's container-level error page) answered on the test's port. The first guess, `localhost` resolving to `::1`, is weak: Java prefers IPv4 by default.
+- **Mitigation:** the test calls `127.0.0.1` explicitly; on a non-JSON response it now fails with the status, `Content-Type`, `Server` header and first lines of the body, so a recurrence identifies who answered.
+- **Evidence since:** not reproduced in the 5 full `clean verify` builds that followed (2026-12-04/05).
+
+### B22 — Committed while the build was red (1.7, process)
+- **What happened:** `./mvnw verify; echo $?; git commit …` committed `550fc91` after verify exited 1, because `echo` reset the exit status.
+- **Fix:** commits are gated on the build: `./mvnw … && git commit …`. B21 was the red test; it was fixed in `d46a447`.
+
+### B23 — Mutation runs that proved nothing (1.x, process)
+- Running a single module without `-am` failed to resolve sibling modules, so "mutant killed" was a build failure, not a test failure. A zsh variable used as a command did not run at all.
+- **Rule since:** the baseline (unmutated) run must pass with the same command before a mutant's failure counts.
+
+### B24 — Smoke test "hung" (1.10, environment)
+- **Symptom:** orders appeared stuck at RIDER_ASSIGNED / PICKED_UP for 15 minutes.
+- **Root cause:** the Mac entered maintenance sleep mid-run (`pmset -g log`; Hikari "clock leap"; the Docker VM clock froze, so DB timestamps lagged host time). The orders completed on wake.
+- **Fix:** smoke sets curl timeouts, reports duration from server-side history, and takes `EXPECT=`; run with `caffeinate -s` on a laptop.
+
+## Known limitations (deliberate, tracked)
+- Offer expiry and the 10-minute search deadline (`RiderAssignmentFailed`) are Phase 2 (2.5). A rider who declined is never re-offered that order, so if every nearby rider declines, the order waits for a new rider until then.
+- Payments left in `AUTH_PENDING` / `*_PENDING` by a crash between our commit and the PSP call need the Phase 2 resolver (2.3).
+- The saga timeout scanner is Phase 2 (2.1); until then a lost reply leaves an order in its current state.
+- `X-Customer-Id` / `X-Rider-Id` headers stand in for JWT until Phase 3.
+- If the rider simulator restarts while dispatch holds one of its riders OFFERED/ASSIGNED, that rider gets 409 on `online` and waits.
+- Kafka has no persistent volume locally: `make down` discards messages.
+- The outbox relay sends sequentially (one broker round trip per row); pipelining is the upgrade if load tests need it.

@@ -51,6 +51,8 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [ ] 5.4 README + LinkedIn
 
 ## Notes / decisions log
+Every bug, spec error and process failure found so far, with root cause, fix and regression guard: `docs/bug-log.md`.
+
 - 2026-12-04: Spring Boot 4.2.0 + Spring Cloud 2026.0.0, Testcontainers 2.0.5, Java 21. Boot 4 uses Jackson 3 (`tools.jackson`).
 - 2026-12-04: added `currency` to PaymentAuthorized/PaymentCaptured so every amount carries its ISO currency (CLAUDE.md money rule).
 - 2026-12-04: outbox relay uses key buckets + advisory locks instead of row locks; rows ordered by `seq` (ADR-0007).
@@ -74,6 +76,7 @@ Claude Code: update this file at the end of every task (check the box, add a one
   - Earlier end-to-end runs (1.4–1.7) found the bugs fixed then: consumers starting at `latest`, the
     `${PSP_WEBHOOK_SECRET}` placeholder binding literally, and the JDK client's h2c upgrade reset by the server.
   - 1.9 found a `JsonMapper` @Bean replacing Boot's mapper and breaking ProblemDetail output.
-  - MockPspIT failed once in a full build (HTML instead of JSON); the cause is not proven. The test called
-    `localhost` (may resolve to ::1, where another local listener can hold the same random port); it now uses
-    127.0.0.1 like the webhook receiver. The next 3 full builds were green.
+  - MockPspIT failed once in a full build (HTML instead of JSON); the cause is not proven (bug-log B21). The test
+    now calls 127.0.0.1 and, on a non-JSON response, fails with status, Content-Type, Server and body.
+- 2026-12-05: bug audit. Added regression guards that were missing: `WebhookSecretRequiredTest` in mock-psp and
+  payment-service (mutation-verified) and `make check-isolation` (16 user × database pairs, negative control verified).
