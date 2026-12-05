@@ -18,3 +18,4 @@ otel/
 # Logs / load test output
 *.log
 load-tests/out/
+.run/

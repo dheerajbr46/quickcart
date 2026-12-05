@@ -19,7 +19,7 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [x] 1.7 payment: authorize/capture/void + ledger — 2026-12-04: commands + PSP client + HMAC webhooks + CAS state machine + ledger (DB-enforced balance, append-only); 27 tests (WireMock) + smoke vs real mock-psp.
 - [x] 1.8 dispatch: matching + rider APIs — 2026-12-04: Redis GEO index + DB claim, offers, accept/decline/pickup/deliver, cancel, retry job; 12 tests; double-booking mutant caught by claim and by a partial unique index.
 - [x] 1.9 rider-simulator — 2026-12-04: pure rider state machine (9 unit tests) + fleet on virtual threads, Kafka pings keyed by riderId, admin count/speed; IT with Kafka + fake dispatch.
-- [ ] 1.10 e2e smoke
+- [x] 1.10 e2e smoke — 2026-12-04: `make apps` + `make smoke` (bash + curl + jq); happy path DELIVERED in 23s, decline path CANCELLED in 1s; cross-service state verified. Phase 1 done.
 
 ## Phase 2 — Failure handling
 - [ ] 2.1 timeouts + compensation tracking
@@ -60,3 +60,20 @@ Claude Code: update this file at the end of every task (check the box, add a one
   `inventory-service` group skipping a ReserveStock published just before it was assigned partitions (Kafka's
   default is `latest`). The lib's ITs had masked it by setting `earliest` in their own config; now they test the default.
 - 2026-12-04: idempotency keys are unique per customer, not globally (ADR-0008).
+- 2026-12-04 (1.10): smoke is a bash script (curl + jq), not a Java module. It treats the system as a black box,
+  as a client would, needs no build, and CI can run it as-is; assertions on internals belong in the ITs.
+  `infra/run-apps.sh` runs the six apps as JVMs (logs/pids in `.run/`). Findings:
+  - No QuickCart bugs on this run. Beyond the order status, it checked every service's state: reservation
+    COMMITTED/RELEASED, `reserved` back to 0, payment CAPTURED/AUTH_FAILED, a balanced 4-line journal
+    (10300 = 7020 + 780 + 2500), assignment DELIVERED with the rider AVAILABLE, no unpublished outbox rows,
+    no ERROR lines.
+  - Two early runs "hung" at RIDER_ASSIGNED / PICKED_UP: the Mac entered maintenance sleep for ~15 min mid-run
+    (`pmset` log; Hikari "clock leap"; Docker VM clock frozen, so DB timestamps lagged host time). The script now
+    sets curl timeouts, reports durations from server history, and `EXPECT=` asserts either terminal state.
+    Run under `caffeinate -s` on a laptop.
+  - Earlier end-to-end runs (1.4–1.7) found the bugs fixed then: consumers starting at `latest`, the
+    `${PSP_WEBHOOK_SECRET}` placeholder binding literally, and the JDK client's h2c upgrade reset by the server.
+  - 1.9 found a `JsonMapper` @Bean replacing Boot's mapper and breaking ProblemDetail output.
+  - MockPspIT failed once in a full build (HTML instead of JSON); the cause is not proven. The test called
+    `localhost` (may resolve to ::1, where another local listener can hold the same random port); it now uses
+    127.0.0.1 like the webhook receiver. The next 3 full builds were green.

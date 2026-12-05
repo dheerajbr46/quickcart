@@ -1,6 +1,6 @@
 COMPOSE = docker compose -f infra/docker-compose.yml --env-file .env
 
-.PHONY: up down logs topics reset verify
+.PHONY: up down logs topics reset verify apps apps-stop smoke
 
 # Compose is run with --env-file .env, so every compose target needs the file to exist.
 .env:
@@ -28,5 +28,16 @@ verify:
 # make psql-order | psql-inventory | psql-payment | psql-dispatch (connects as that service's own user)
 psql-%: .env
 	$(COMPOSE) exec postgres psql -U $*_svc -d $*_db
+
+# Happy-path apps as local JVMs (logs in .run/). Needs `make up`.
+apps: .env
+	infra/run-apps.sh start
+
+apps-stop:
+	infra/run-apps.sh stop
+
+# One order end to end; exit 0 only if it reaches DELIVERED within 2 minutes.
+smoke:
+	load-tests/smoke.sh
 
 # Claude Code: add up-all (apps profile), otel-agent, k8s-up targets as phases require.
