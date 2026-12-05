@@ -1,2 +1,3 @@
 com.quickcart.messaging.kafka.MessagingKafkaAutoConfiguration
 com.quickcart.messaging.outbox.MessagingOutboxAutoConfiguration
+com.quickcart.messaging.kafka.dlt.DeadLetterAdminAutoConfiguration

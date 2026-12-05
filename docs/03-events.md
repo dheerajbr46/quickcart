@@ -32,7 +32,7 @@ Message key: `aggregateId`.
 | `dispatch.events` | orderId | 6 | dispatch | order, tracking |
 | `order.events` | orderId | 6 | order | tracking |
 | `rider.locations` | riderId | 6 | rider-simulator | dispatch, tracking |
-| `*.DLT` | same | 1 | error handlers | manual / ops |
+| `*.DLT` | same | 1 | error handlers | the owning service: `/admin/dlt` (ADR-0011) |
 
 Retention: 7 days (locations: 1 hour, `cleanup.policy=delete`). Replication factor 1 locally, 3 in "prod" docs.
 

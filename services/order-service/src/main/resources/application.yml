@@ -8,6 +8,8 @@ spring:
     default: local
   flyway:
     locations: classpath:db/migration,classpath:db/messaging
+    # Library migrations (db/messaging, V0_x) can arrive after service ones (ADR-0011).
+    out-of-order: true
   kafka:
     listener:
       concurrency: 3      # reply topics have 6 partitions each

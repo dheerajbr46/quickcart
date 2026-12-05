@@ -42,6 +42,9 @@ Shared code goes in `libs/`, never copy-pasted between services.
   `event_id` into `processed_events` and runs the handler in ONE transaction; duplicate → skip.
 - Consumer error handling: `DefaultErrorHandler` with exponential backoff (3 attempts), then publish
   to `<topic>.DLT`. Non-retryable exceptions (deserialization, validation) go straight to DLT.
+  Inspect / replay / discard through the owning service's `/admin/dlt` (ADR-0011); never re-produce by hand.
+  Because a replay can arrive after newer messages for the same key, handlers must keep treating out-of-date
+  messages as stale, not as errors.
 - Producer config: `acks=all`, `enable.idempotence=true`.
 - Consumer config: `enable.auto.commit=false`, `isolation.level=read_committed`, manual ack via container.
 - Consumer group id = `<service-name>`.

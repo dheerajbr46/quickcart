@@ -82,12 +82,18 @@ public class MessagingKafkaAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(CommonErrorHandler.class)
-    DefaultErrorHandler quickcartErrorHandler(DeadLetterPublisher deadLetterPublisher) {
+    DefaultErrorHandler quickcartErrorHandler(DeadLetterPublisher deadLetterPublisher,
+            org.springframework.beans.factory.ObjectProvider<io.micrometer.core.instrument.MeterRegistry> meterRegistry) {
         ExponentialBackOffWithMaxRetries backOff = new ExponentialBackOffWithMaxRetries(RETRIES);
         backOff.setInitialInterval(200);
         backOff.setMultiplier(2.0);
         backOff.setMaxInterval(2_000);
-        DefaultErrorHandler handler = new DefaultErrorHandler(deadLetterPublisher.recoverer(), backOff);
+        var meters = meterRegistry.getIfAvailable(() -> io.micrometer.core.instrument.Metrics.globalRegistry);
+        // Counted so a dead letter can be alerted on (any increase is an incident); inspected and replayed via /admin/dlt.
+        DefaultErrorHandler handler = new DefaultErrorHandler((record, exception) -> {
+            meters.counter("quickcart.dlt.published", "topic", record.topic()).increment();
+            deadLetterPublisher.recoverer().accept(record, exception);
+        }, backOff);
         // Deserialization failures are already non-retryable by default. These cannot succeed on retry either.
         handler.addNotRetryableExceptions(UnknownEventTypeException.class, JacksonException.class);
         return handler;

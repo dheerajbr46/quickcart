@@ -20,6 +20,9 @@ import com.quickcart.messaging.outbox.IdempotentHandler;
 class RecordingListener {
 
     static final String ALWAYS_FAIL = "ALWAYS_FAIL";
+    /** Fails until a test "deploys the fix" by setting {@link #fixed}. */
+    static final String FAIL_UNTIL_FIXED = "FAIL_UNTIL_FIXED";
+    static final java.util.concurrent.atomic.AtomicBoolean fixed = new java.util.concurrent.atomic.AtomicBoolean();
 
     private final IdempotentHandler handler;
     private final EnvelopeFactory envelopes;
@@ -40,6 +43,9 @@ class RecordingListener {
         handler.handle(envelope, () -> {
             if (payload instanceof ReleaseStock release && ALWAYS_FAIL.equals(release.reason())) {
                 throw new IllegalStateException("simulated downstream failure");
+            }
+            if (payload instanceof ReleaseStock release && FAIL_UNTIL_FIXED.equals(release.reason()) && !fixed.get()) {
+                throw new IllegalStateException("bug not fixed yet");
             }
             applied.computeIfAbsent(envelope.eventId(), id -> new AtomicInteger()).incrementAndGet();
         });

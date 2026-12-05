@@ -27,7 +27,7 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [x] 2.3 payment resilience + AUTH_UNKNOWN — 2026-12-05: Retry wraps CircuitBreaker on single PSP attempts, `PaymentResolver` for every non-terminal status (ADR-0010); `PaymentResilienceIT` 12 tests, 5 mutants killed.
 - [x] 2.4 mock-psp chaos knobs — 2026-12-05: knobs existed since 1.6; added tests for decline rate, latency, settlement drops; 404 code `AUTHORIZATION_NOT_FOUND`.
 - [x] 2.5 dispatch failures — 2026-12-05: `OfferExpiryJob`, search deadline → FAILED + `RiderAssignmentFailed`, per-assignment SKIP LOCKED transactions in both jobs; `DispatchFailuresIT` (real jobs, short timings) + 4 DispatchIT tests; mutation-checked.
-- [ ] 2.6 DLT handling
+- [x] 2.6 DLT handling — 2026-12-05: admin endpoint chosen (ADR-0011): `/admin/dlt` list/replay/discard/replay-pending in every consuming service via messaging-support, audit table, `quickcart.dlt.*` metrics; `DeadLetterAdminIT` 7 tests, 3 mutants killed; poison-message demo on the real stack.
 - [x] 2.7 invariant checker — 2026-12-05: `load-tests/check-invariants.sh` (+ `--selftest`), snapshot into a scratch DB, per-DB local checks; `make check-invariants` / `test-invariants`. First run found B27 (test data).
 
 ## Phase 3 — Edge & real-time
