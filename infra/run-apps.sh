@@ -12,6 +12,7 @@ APPS=(
   payment-service:services/payment-service:8083
   dispatch-service:services/dispatch-service:8084
   order-service:services/order-service:8081
+  gateway:services/gateway:8080
   mock-psp:tools/mock-psp:8090
   rider-simulator:tools/rider-simulator:8091
 )
@@ -34,7 +35,7 @@ case "${1:-start}" in
 esac
 
 [ -f .env ] || cp .env.example .env
-set -a; . ./.env; set +a          # PSP_WEBHOOK_SECRET for payment-service and mock-psp
+set -a; . ./.env; set +a          # PSP_WEBHOOK_SECRET (payment, mock-psp), Keycloak secrets (rider-simulator)
 mkdir -p "$RUN"
 stop_all
 

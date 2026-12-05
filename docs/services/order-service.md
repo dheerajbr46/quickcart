@@ -32,7 +32,7 @@ Accept orders, own order lifecycle, orchestrate the saga. Full saga rules: `docs
 - Resilience4j: Retry(max 3 attempts, 50ms) wraps CircuitBreaker(20-call window, 50%, 5s open). Only
   `InventoryUnavailableException` is retried; an open breaker fails fast; unexpected 4xx are ignored by the breaker.
 - `GET /orders/{id}` answers 404 for another customer's order (ids cannot be probed).
-- `customerId` comes from header `X-Customer-Id` until Phase 3 (JWT).
+- `customerId` came from header `X-Customer-Id` until Phase 3; now the JWT `sub` (ADR-0012).
 
 ## Implementation decisions (task 1.5)
 - One listener on `inventory.events`, `payment.events`, `dispatch.events` → `OrderSagaOrchestrator.onReply`, inside
@@ -65,6 +65,9 @@ Accept orders, own order lifecycle, orchestrate the saga. Full saga rules: `docs
 ## Security
 - `customerId` comes from the JWT `sub` claim (gateway forwards the token; service validates as resource server).
 - Customers only see their own orders; role `ops` sees all.
+- Implemented in 3.2: `POST /orders` role `customer`; `GET /orders/{id}` customer (own, else 404) or ops (any);
+  `GET /orders?customerId=&page=&size=` (newest first, size ≤ 50; was listed in Components but not built before):
+  customers get their own, a different `customerId` is 403 `NOT_YOUR_ORDERS`, ops may filter by any customer.
 
 ## Tests that must exist
 - Unit: full transition table incl. every late-reply case in the saga doc (parameterized test).

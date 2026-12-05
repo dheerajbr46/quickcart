@@ -3,15 +3,18 @@ package com.quickcart.payment.api;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.quickcart.payment.domain.Payment;
 import com.quickcart.payment.persistence.LedgerRepository;
 import com.quickcart.payment.persistence.LedgerRepository.AccountBalance;
 import com.quickcart.payment.persistence.PaymentRepository;
+import com.quickcart.web.security.Roles;
 
 @RestController
 class PaymentController {
@@ -24,14 +27,15 @@ class PaymentController {
         this.ledger = ledger;
     }
 
-    /** TODO(phase 3): customer from the JWT; role ops may read any payment. */
+    /** The caller's own payment (JWT {@code sub}); ops read any. Someone else's is a 404, so ids cannot be probed. */
     @GetMapping("/payments/{orderId}")
-    PaymentView get(@PathVariable UUID orderId, @RequestHeader("X-Customer-Id") String customerId) {
-        return payments.findByOrderId(orderId).filter(p -> p.customerId().equals(customerId)).map(PaymentView::of)
-                .orElseThrow(() -> new PaymentNotFoundException(orderId));
+    PaymentView get(@PathVariable UUID orderId, @AuthenticationPrincipal Jwt caller, Authentication auth) {
+        boolean ops = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals(Roles.authority(Roles.OPS)));
+        return payments.findByOrderId(orderId).filter(p -> ops || p.customerId().equals(caller.getSubject()))
+                .map(PaymentView::of).orElseThrow(() -> new PaymentNotFoundException(orderId));
     }
 
-    /** TODO(phase 3): ops role only. */
+    /** Ops/admin (the shared {@code /admin/**} rule). */
     @GetMapping("/admin/ledger/balances")
     LedgerBalances balances() {
         List<AccountBalance> accounts = ledger.balances();

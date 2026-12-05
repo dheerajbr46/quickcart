@@ -35,7 +35,7 @@ flowchart LR
 | inventory-service | stores, catalog, stock, reservations | `GET /api/stores/nearest`, `GET /api/stores/{id}/products` | `inventory.commands` | `inventory.events` |
 | payment-service | payments, ledger, PSP calls, recon | `GET /api/payments/{orderId}` (+ PSP webhook, internal) | `payment.commands` | `payment.events` |
 | dispatch-service | riders, assignments | rider endpoints: offers, accept, pickup, deliver | `dispatch.commands`, `rider.locations` | `dispatch.events` |
-| tracking-service | live views, notifications | `GET /api/orders/{id}/track` (SSE), static UI | `order.events`, `dispatch.events`, `rider.locations` | — |
+| tracking-service | live views, notifications | `GET /api/track/{orderId}` (SSE; service path `/orders/{id}/track`), static UI | `order.events`, `dispatch.events`, `rider.locations` | — |
 
 ## Happy-path order flow
 ```mermaid

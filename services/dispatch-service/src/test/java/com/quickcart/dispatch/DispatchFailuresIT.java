@@ -22,6 +22,7 @@ import com.quickcart.contracts.AssignRider;
 import com.quickcart.contracts.EnvelopeFactory;
 import com.quickcart.contracts.GeoPoint;
 import com.quickcart.contracts.RiderAssignmentFailed;
+import com.quickcart.web.test.TestTokens;
 import com.quickcart.dispatch.application.DispatchService;
 import com.quickcart.messaging.MessagingJson;
 import com.quickcart.contracts.EventEnvelope;
@@ -106,7 +107,7 @@ class DispatchFailuresIT {
         UUID order = UUID.randomUUID();
         assign(order);
 
-        assertThat(http.post().uri("/riders/" + R1 + "/offers/" + order + "/accept").header("X-Rider-Id", R1.toString())
+        assertThat(http.post().uri("/riders/" + R1 + "/offers/" + order + "/accept").header("Authorization", TestTokens.rider(R1))
                 .<Integer>exchange((request, response) -> response.getStatusCode().value())).isEqualTo(200);
         await().pollDelay(Duration.ofMillis(1_800)).until(() -> true);   // past the offer TTL, several expiry passes
 
@@ -118,7 +119,7 @@ class DispatchFailuresIT {
     // --- helpers
 
     private void online(UUID rider, GeoPoint at) {
-        assertThat(http.post().uri("/riders/" + rider + "/online").header("X-Rider-Id", rider.toString())
+        assertThat(http.post().uri("/riders/" + rider + "/online").header("Authorization", TestTokens.rider(rider))
                 .<Integer>exchange((request, response) -> response.getStatusCode().value())).isEqualTo(204);
         dispatch.recordLocation(rider, at, Instant.now());
     }

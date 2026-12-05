@@ -37,6 +37,11 @@ public class RiderFleet {
         resize(simulation.properties().riders());
     }
 
+    /** Inverse of {@link #riderId}: the seed ids end in the rider number written in decimal digits. */
+    public static int riderNumber(UUID riderId) {
+        return Integer.parseInt(riderId.toString().substring(24));
+    }
+
     public static UUID riderId(int number) {
         return UUID.fromString("01954a5e-1000-7000-8000-%012d".formatted(number));
     }

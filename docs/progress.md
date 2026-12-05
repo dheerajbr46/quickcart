@@ -31,8 +31,8 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [x] 2.7 invariant checker — 2026-12-05: `load-tests/check-invariants.sh` (+ `--selftest`), snapshot into a scratch DB, per-DB local checks; `make check-invariants` / `test-invariants`. First run found B27 (test data).
 
 ## Phase 3 — Edge & real-time
-- [ ] 3.1 gateway
-- [ ] 3.2 Keycloak + resource servers
+- [x] 3.1 gateway — 2026-12-05: routes, JWT, Redis rate limit on POST /api/orders, correlation id, breaker + time limiter with ProblemDetail fallbacks; `GatewayIT` 15 tests, 4 mutants killed.
+- [x] 3.2 Keycloak + resource servers — 2026-12-05: realm import (ids = domain ids, audience mapper, secrets via placeholders), `libs/web-support` (ADR-0012), all services on JWT, simulator logs in, smoke via gateway; live checks: 401/403/404/429 as designed. Bug B28.
 - [ ] 3.3 tracking-service
 - [ ] 3.4 tracking page
 - [ ] 3.5 reconciliation

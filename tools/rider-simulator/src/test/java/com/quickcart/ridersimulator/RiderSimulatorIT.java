@@ -73,6 +73,9 @@ class RiderSimulatorIT {
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
         registry.add("quickcart.sim.dispatch-base-url", DISPATCH::baseUrl);
+        registry.add("quickcart.sim.auth.token-url", () -> DISPATCH.baseUrl() + "/token");
+        registry.add("quickcart.sim.auth.client-secret", () -> FakeDispatch.CLIENT_SECRET);
+        registry.add("quickcart.sim.auth.password", () -> FakeDispatch.PASSWORD);
     }
 
     @LocalServerPort
@@ -118,6 +121,22 @@ class RiderSimulatorIT {
             assertThat(p.activeOrderId()).isNull();
             assertThat(new GeoPoint(p.lat(), p.lng()).distanceMetresTo(new GeoPoint(17.4483, 78.3915))).isLessThan(201);
         });
+    }
+
+    @Test
+    void eachRiderLogsInAsItself_reusesItsToken_andLogsInAgainWhenTheTokenIsRejected() {
+        await().atMost(Duration.ofSeconds(20)).until(() -> DISPATCH.calls.containsAll(List.of("online " + R1, "online " + R2)));
+        // Riders poll every 100 ms; with a cached 15-minute token that is one login each, not one per call.
+        await().during(Duration.ofSeconds(1)).atMost(Duration.ofSeconds(3))
+                .until(() -> DISPATCH.logins.stream().filter("rider1"::equals).count() == 1);
+        assertThat(DISPATCH.logins).contains("rider2");
+
+        DISPATCH.revokeTokensOf(R1);
+        await().atMost(Duration.ofSeconds(10))
+                .until(() -> DISPATCH.logins.stream().filter("rider1"::equals).count() == 2);
+        UUID order = UUID.randomUUID();
+        DISPATCH.offer(R1, order, GACHIBOWLI, new GeoPoint(GACHIBOWLI.lat() + 0.002, GACHIBOWLI.lng()));
+        await().atMost(Duration.ofSeconds(30)).until(() -> DISPATCH.calls.contains("accept " + R1 + " " + order));
     }
 
     @Test

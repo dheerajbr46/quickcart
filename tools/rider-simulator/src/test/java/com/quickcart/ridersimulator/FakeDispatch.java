@@ -28,8 +28,47 @@ final class FakeDispatch {
             throw new IllegalStateException(e);
         }
         server.createContext("/riders/", this::handle);
+        server.createContext("/token", this::token);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.start();
+    }
+
+    static final String CLIENT_SECRET = "test-secret";
+    static final String PASSWORD = "test-password";
+    final List<String> logins = new CopyOnWriteArrayList<>();
+    private final Map<String, UUID> validTokens = new ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicInteger tokenSeq = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** The gateway stops accepting every token issued so far to this rider (as after a key rotation). */
+    void revokeTokensOf(UUID rider) {
+        validTokens.values().removeIf(rider::equals);
+    }
+
+    /** Keycloak's token endpoint: password grant for riderN, checked like the real realm. */
+    private void token(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            Map<String, String> form = new java.util.HashMap<>();
+            for (String pair : new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8).split("&")) {
+                String[] kv = pair.split("=", 2);
+                form.put(kv[0], java.net.URLDecoder.decode(kv[1], StandardCharsets.UTF_8));
+            }
+            String username = form.getOrDefault("username", "");
+            if (!"password".equals(form.get("grant_type")) || !"quickcart-loadtest".equals(form.get("client_id"))
+                    || !CLIENT_SECRET.equals(form.get("client_secret")) || !PASSWORD.equals(form.get("password"))
+                    || !username.matches("rider[0-9]+")) {
+                exchange.sendResponseHeaders(401, -1);
+                return;
+            }
+            UUID rider = com.quickcart.ridersimulator.sim.RiderFleet.riderId(Integer.parseInt(username.substring(5)));
+            String token = "tok-" + username + "-" + tokenSeq.incrementAndGet();
+            validTokens.put(token, rider);
+            logins.add(username);
+            byte[] body = ("{\"access_token\":\"" + token + "\",\"expires_in\":900,\"token_type\":\"Bearer\"}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+        }
     }
 
     String baseUrl() {
@@ -50,7 +89,14 @@ final class FakeDispatch {
         try (exchange) {
             String[] path = exchange.getRequestURI().getPath().split("/");   // "", riders, {id}, action, ...
             UUID rider = UUID.fromString(path[2]);
-            if (!rider.toString().equals(exchange.getRequestHeaders().getFirst("X-Rider-Id"))) {
+            String authorization = exchange.getRequestHeaders().getFirst("Authorization");
+            UUID tokenRider = authorization == null || !authorization.startsWith("Bearer ") ? null
+                    : validTokens.get(authorization.substring(7));
+            if (tokenRider == null) {
+                exchange.sendResponseHeaders(401, -1);
+                return;
+            }
+            if (!rider.equals(tokenRider)) {
                 exchange.sendResponseHeaders(403, -1);
                 return;
             }

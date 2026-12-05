@@ -52,4 +52,10 @@ public final class OrderExceptions {
             super("Order " + id + " not found");
         }
     }
+
+    public static class NotYourOrders extends RuntimeException {
+        public NotYourOrders() {
+            super("Customers can only list their own orders");
+        }
+    }
 }

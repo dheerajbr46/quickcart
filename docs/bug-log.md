@@ -37,6 +37,7 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 | B25 | 1.7 → 2.3 | correctness (latent) | A void answered by *any* 404 marked the payment VOIDED ("nothing held") | only the PSP's `AUTHORIZATION_NOT_FOUND` code counts; test with and without it |
 | B26 | 2.3 | test | Resolver ITs all "PSP unavailable": stubs expected `:` but the client sent `%3A` | stubs accept both; mock-psp test proves it decodes `%3A` |
 | B27 | 2.7 | data (found by the checker) | A CAPTURED payment with no order in the dev database | left by the 1.7 manual check; kept (ledger is append-only); explained, not hidden |
+| B28 | 3.2 | infra | Keycloak answered every token request from the host with `HTTPS required` | realm `sslRequired: none` (local realm only), smoke logs in on every run |
 
 ## Details
 
@@ -189,10 +190,19 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
   would hide real ones. A fresh environment (`make down` + volume removal) starts clean. Lesson: verify through the
   real entry point (POST /orders) or mark test data, otherwise it pollutes every later check.
 
+### B28 — "HTTPS required" from Keycloak (3.2, infra)
+- **Symptom:** the first password-grant call returned `{"error":"invalid_request","error_description":"HTTPS required"}`.
+- **Root cause:** realm `sslRequired: external` allows plain HTTP only from localhost and private addresses. With
+  Docker Desktop the host's request reaches the container through Docker's NAT, and Keycloak did not treat the
+  source as local.
+- **Fix:** `sslRequired: none` in the generated local realm (comment says why). A deployed realm keeps `external`
+  behind a TLS-terminating ingress. Two related traps avoided up front: Keycloak 24+ refuses a direct grant for
+  users without email/first/last name ("Account is not fully set up"), so the generator sets them; and the realm
+  import is `IGNORE_EXISTING`, so a changed realm file needs the container recreated.
+
 ## Known limitations (deliberate, tracked)
 - A rider who declined or let an offer expire is never re-offered that order; if every nearby rider passes, the order waits for new riders until the 10-minute search deadline, then fails and is cancelled.
 - A payment the PSP keeps answering `PENDING` stays pending (visible in `quickcart.payment.resolver` metrics, not escalated).
-- `X-Customer-Id` / `X-Rider-Id` headers stand in for JWT until Phase 3.
 - If the rider simulator restarts while dispatch holds one of its riders OFFERED/ASSIGNED, that rider gets 409 on `online` and waits.
 - Kafka has no persistent volume locally: `make down` discards messages.
 - The outbox relay sends sequentially (one broker round trip per row); pipelining is the upgrade if load tests need it.

@@ -21,7 +21,7 @@ import com.quickcart.ridersimulator.sim.Offer;
 
 import tools.jackson.databind.JsonNode;
 
-/** TODO(phase 3): log in through Keycloak and send a bearer token via the gateway instead of X-Rider-Id. */
+/** The rider app's calls, through the gateway with the rider's own bearer token (see {@link RiderTokens}). */
 @Component
 class DispatchHttpClient implements DispatchApi {
 
@@ -31,8 +31,11 @@ class DispatchHttpClient implements DispatchApi {
     private final String baseUrl;
     private final SimProperties properties;
 
-    DispatchHttpClient(SimProperties properties) {
+    private final RiderTokens tokens;
+
+    DispatchHttpClient(SimProperties properties, RiderTokens tokens) {
         this.properties = properties;
+        this.tokens = tokens;
         this.baseUrl = properties.dispatchBaseUrl().replaceAll("/+$", "");
         this.http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(properties.dispatchTimeout()).build();
@@ -88,9 +91,21 @@ class DispatchHttpClient implements DispatchApi {
         return true;
     }
 
+    /** A 401 means the token expired or was revoked early: log in again and retry once. */
     private HttpResponse<byte[]> send(String method, UUID riderId, String path) {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + path)).timeout(properties.dispatchTimeout())
-                .header("X-Rider-Id", riderId.toString()).method(method, HttpRequest.BodyPublishers.noBody()).build();
+        HttpResponse<byte[]> response = sendOnce(method, riderId, path);
+        if (response.statusCode() == 401) {
+            tokens.invalidate(riderId);
+            response = sendOnce(method, riderId, path);
+        }
+        return response;
+    }
+
+    private HttpResponse<byte[]> sendOnce(String method, UUID riderId, String path) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path)).timeout(properties.dispatchTimeout())
+                .method(method, HttpRequest.BodyPublishers.noBody());
+        tokens.authorization(riderId).ifPresent(value -> builder.header("Authorization", value));
+        HttpRequest request = builder.build();
         HttpResponse<byte[]> response;
         try {
             response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());

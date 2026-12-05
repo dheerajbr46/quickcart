@@ -157,6 +157,18 @@ public class OrderRepository {
                 .stream().findFirst();
     }
 
+    /** Newest first; served by index orders_customer_created when filtered by customer. */
+    public List<OrderSummary> summaries(String customerId, int offset, int limit) {
+        String where = customerId == null ? "" : "where customer_id = ? ";
+        Object[] args = customerId == null ? new Object[] { limit, offset } : new Object[] { customerId, limit, offset };
+        return jdbc.query("select id, customer_id, status, total_minor, currency, created_at, updated_at from orders "
+                + where + "order by created_at desc, id limit ? offset ?", (rs, n) -> new OrderSummary(
+                        rs.getObject("id", UUID.class), rs.getString("customer_id"), rs.getString("status"),
+                        rs.getLong("total_minor"), rs.getString("currency"),
+                        rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                        rs.getObject("updated_at", OffsetDateTime.class).toInstant()), args);
+    }
+
     private List<HistoryEntry> history(UUID orderId) {
         return jdbc.query("select from_status, to_status, reason, at from order_status_history where order_id = ? order by id",
                 (rs, n) -> new HistoryEntry(rs.getString("from_status"), rs.getString("to_status"), rs.getString("reason"),
@@ -194,6 +206,10 @@ public class OrderRepository {
     }
 
     public record VersionedOrder(Order order, long version, Instant createdAt) {
+    }
+
+    public record OrderSummary(UUID id, String customerId, String status, long totalMinor, String currency,
+            Instant createdAt, Instant updatedAt) {
     }
 
     public record HistoryEntry(String fromStatus, String toStatus, String reason, Instant at) {

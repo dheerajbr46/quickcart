@@ -37,6 +37,7 @@ import com.quickcart.contracts.RiderAssigned;
 import com.quickcart.contracts.RiderAssignmentFailed;
 import com.quickcart.contracts.RiderLocationUpdated;
 import com.quickcart.contracts.Topics;
+import com.quickcart.web.test.TestTokens;
 import com.quickcart.dispatch.application.DispatchService;
 import com.quickcart.dispatch.application.OfferExpiryJob;
 import com.quickcart.dispatch.application.SearchRetryJob;
@@ -394,13 +395,29 @@ class DispatchIT {
                 (rs, n) -> envelopes.payloadOf(MessagingJson.MAPPER.readValue(rs.getString(1), EventEnvelope.class)), order.toString());
     }
 
+    @Test
+    void riderApi_riderIsTheTokenSubject_andActsOnlyForThemselves() {
+        Response forSomeoneElse = http.post().uri("/riders/" + R2 + "/online").header("Authorization", TestTokens.rider(R1))
+                .exchange((request, response) -> new Response(response.getStatusCode().value(), body(response.getBody())));
+        assertThat(forSomeoneElse.status()).isEqualTo(403);
+        assertThat(forSomeoneElse.body().get("code").asString()).isEqualTo("NOT_YOUR_RIDER");
+        Response customer = http.post().uri("/riders/" + R1 + "/online")
+                .header("Authorization", TestTokens.bearer(R1.toString(), "customer"))
+                .exchange((request, response) -> new Response(response.getStatusCode().value(), body(response.getBody())));
+        assertThat(customer.status()).isEqualTo(403);
+        assertThat(customer.body().get("code").asString()).isEqualTo("FORBIDDEN");
+        assertThat(http.post().uri("/riders/" + R1 + "/online")
+                .<Integer>exchange((request, response) -> response.getStatusCode().value())).isEqualTo(401);
+        assertThat(riderStatus(R2)).isEqualTo("OFFLINE");
+    }
+
     private Response post(String path, UUID caller) {
-        return http.post().uri(path).header("X-Rider-Id", caller.toString())
+        return http.post().uri(path).header("Authorization", TestTokens.rider(caller))
                 .exchange((request, response) -> new Response(response.getStatusCode().value(), body(response.getBody())));
     }
 
     private Response get(String path, UUID caller) {
-        return http.get().uri(path).header("X-Rider-Id", caller.toString())
+        return http.get().uri(path).header("Authorization", TestTokens.rider(caller))
                 .exchange((request, response) -> new Response(response.getStatusCode().value(), body(response.getBody())));
     }
 

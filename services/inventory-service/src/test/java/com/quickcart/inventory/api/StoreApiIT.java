@@ -21,6 +21,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.client.RestClient;
 
+import com.quickcart.web.test.TestTokens;
 import com.quickcart.inventory.TestInfrastructure;
 import com.quickcart.inventory.application.StoreDirectory;
 
@@ -191,6 +192,24 @@ class StoreApiIT {
     }
 
     private ResponseEntity<Map> post(String path, Object body) {
-        return http.post().uri(path).contentType(MediaType.APPLICATION_JSON).body(body).retrieve().toEntity(Map.class);
+        return post(path, body, TestTokens.bearer("01954a5e-3000-7000-8000-000000000002", "admin"));
+    }
+
+    private ResponseEntity<Map> post(String path, Object body, String authorization) {
+        return http.post().uri(path).contentType(MediaType.APPLICATION_JSON).headers(h -> {
+            if (authorization != null) {
+                h.add("Authorization", authorization);
+            }
+        }).body(body).retrieve().toEntity(Map.class);
+    }
+
+    @Test
+    void stockWrites_needAdmin_catalogReadsNeedNoToken() {
+        String path = "/admin/stores/" + GACHIBOWLI + "/stock";
+        Map<String, Object> change = Map.of("sku", "SNACK-001", "delta", 1);
+        assertThat(post(path, change, null).getStatusCode().value()).isEqualTo(401);
+        assertThat(post(path, change, TestTokens.ops()).getStatusCode().value()).isEqualTo(403);
+        assertThat(post(path, change, TestTokens.customer("c")).getBody()).containsEntry("code", "FORBIDDEN");
+        assertThat(get("/stores/" + GACHIBOWLI + "/prices?skus=SNACK-001").getStatusCode().value()).isEqualTo(200);
     }
 }

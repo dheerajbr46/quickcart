@@ -34,6 +34,7 @@ import com.quickcart.contracts.EventEnvelope;
 import com.quickcart.contracts.LineItem;
 import com.quickcart.contracts.OrderStatusChanged;
 import com.quickcart.contracts.ReserveStock;
+import com.quickcart.web.test.TestTokens;
 import com.quickcart.messaging.MessagingJson;
 import com.quickcart.order.FakeInventory;
 import com.quickcart.order.TestInfrastructure;
@@ -309,6 +310,61 @@ class OrderApiIT {
         assertThat(missing.status()).isEqualTo(404);
     }
 
+    @Test
+    void security_tokenIdentifiesTheCustomer_opsReadAny_othersAreRejected() {
+        String customer = customer();
+        UUID orderId = UUID.fromString(post(customer, key(), body("tok_visa", item("FLASH-001", 1))).body().get("orderId").asString());
+
+        assertThat(jdbc.queryForObject("select customer_id from orders where id = ?", String.class, orderId))
+                .isEqualTo(customer);                                                    // from the token's sub
+        assertThat(getAs(orderId, TestTokens.ops()).status()).isEqualTo(200);             // ops read any order
+        assertThat(getAs(orderId, null).status()).isEqualTo(401);
+        assertThat(getAs(orderId, null).code()).isEqualTo("UNAUTHENTICATED");
+        assertThat(getAs(orderId, TestTokens.rider(UUID.randomUUID())).status()).isEqualTo(403);   // wrong role
+        Response riderPost = http.post().uri("/orders").contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", TestTokens.rider(UUID.randomUUID())).header("Idempotency-Key", key())
+                .body(MessagingJson.MAPPER.writeValueAsString(body("tok_visa", item("FLASH-001", 1))))
+                .exchange((request, response) -> new Response(response.getStatusCode().value(), response.getHeaders(),
+                        MessagingJson.MAPPER.readTree(response.getBody())));
+        assertThat(riderPost.status()).isEqualTo(403);
+        assertThat(riderPost.code()).isEqualTo("FORBIDDEN");
+    }
+
+    @Test
+    void deadLetterAdmin_isForOpsOnly() {
+        assertThat(http.get().uri("/admin/dlt").<Integer>exchange((rq, rs) -> rs.getStatusCode().value())).isEqualTo(401);
+        assertThat(list("/admin/dlt", TestTokens.customer(customer())).status()).isEqualTo(403);
+        assertThat(list("/admin/dlt", TestTokens.ops()).status()).isEqualTo(200);
+    }
+
+    @Test
+    void list_customersSeeOnlyTheirOwn_opsCanFilterByCustomer() {
+        String customer = customer();
+        String other = customer();
+        String first = post(customer, key(), body("tok_visa", item("FLASH-001", 1))).body().get("orderId").asString();
+        String second = post(customer, key(), body("tok_visa", item("FLASH-001", 2))).body().get("orderId").asString();
+        post(other, key(), body("tok_visa", item("FLASH-001", 1)));
+
+        JsonNode own = list("/orders", TestTokens.customer(customer)).body();
+        assertThat(own).hasSize(2);
+        assertThat(own.get(0).get("id").asString()).isEqualTo(second);                       // newest first
+        assertThat(own.get(1).get("id").asString()).isEqualTo(first);
+        assertThat(list("/orders?size=1&page=1", TestTokens.customer(customer)).body().get(0).get("id").asString())
+                .isEqualTo(first);
+        Response snooping = list("/orders?customerId=" + other, TestTokens.customer(customer));
+        assertThat(snooping.status()).isEqualTo(403);
+        assertThat(snooping.code()).isEqualTo("NOT_YOUR_ORDERS");
+        JsonNode byOps = list("/orders?customerId=" + other, TestTokens.ops()).body();
+        assertThat(byOps).hasSize(1);
+        assertThat(byOps.get(0).get("customerId").asString()).isEqualTo(other);
+    }
+
+    private Response list(String uri, String authorization) {
+        return http.get().uri(uri).header("Authorization", authorization)
+                .exchange((request, response) -> new Response(response.getStatusCode().value(), response.getHeaders(),
+                        MessagingJson.MAPPER.readTree(response.getBody())));
+    }
+
     // --- helpers
 
     record Response(int status, HttpHeaders headers, JsonNode body) {
@@ -324,7 +380,7 @@ class OrderApiIT {
     private Response post(String customer, String key, Map<String, Object> body) {
         return http.post().uri("/orders").contentType(MediaType.APPLICATION_JSON)
                 .headers(h -> {
-                    h.add("X-Customer-Id", customer);
+                    h.add("Authorization", TestTokens.customer(customer));
                     if (key != null) {
                         h.add("Idempotency-Key", key);
                     }
@@ -335,7 +391,15 @@ class OrderApiIT {
     }
 
     private Response get(UUID orderId, String customer) {
-        return http.get().uri("/orders/{id}", orderId).header("X-Customer-Id", customer)
+        return getAs(orderId, TestTokens.customer(customer));
+    }
+
+    private Response getAs(UUID orderId, String authorization) {
+        return http.get().uri("/orders/{id}", orderId).headers(h -> {
+                    if (authorization != null) {
+                        h.add("Authorization", authorization);
+                    }
+                })
                 .exchange((request, response) -> new Response(response.getStatusCode().value(), response.getHeaders(),
                         MessagingJson.MAPPER.readTree(response.getBody())));
     }

@@ -47,6 +47,7 @@ import com.quickcart.contracts.PaymentVoided;
 import com.quickcart.contracts.Topics;
 import com.quickcart.contracts.VoidPayment;
 import com.quickcart.messaging.MessagingJson;
+import com.quickcart.web.test.TestTokens;
 import com.quickcart.payment.application.PaymentService;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -227,8 +228,30 @@ class PaymentFlowIT {
                 "PLATFORM_COMMISSION CREDIT 999",
                 "DELIVERY_FEE_REVENUE CREDIT 2500");
         assertThat(events(order).getLast()).isEqualTo(new PaymentCaptured(order, paymentId, 12499, "INR"));
-        Map<String, Object> balances = http.get().uri("/admin/ledger/balances").retrieve().body(Map.class);
+        Map<String, Object> balances = http.get().uri("/admin/ledger/balances").header("Authorization", TestTokens.ops())
+                .retrieve().body(Map.class);
         assertThat(balances).containsEntry("balanced", true);
+    }
+
+    @Test
+    void readApi_ownerAndOpsOnly_adminNeedsOps() {
+        UUID order = UUID.randomUUID();
+        authorize(order, "tok_visa", 9900, 2500);           // customer "cust-1"
+
+        assertThat(httpStatus("/payments/" + order, TestTokens.customer("cust-1"))).isEqualTo(200);
+        assertThat(httpStatus("/payments/" + order, TestTokens.ops())).isEqualTo(200);
+        assertThat(httpStatus("/payments/" + order, TestTokens.customer("cust-2"))).isEqualTo(404);   // not 403: no probing
+        assertThat(httpStatus("/payments/" + order, null)).isEqualTo(401);
+        assertThat(httpStatus("/admin/ledger/balances", TestTokens.customer("cust-1"))).isEqualTo(403);
+        assertThat(httpStatus("/admin/ledger/balances", null)).isEqualTo(401);
+    }
+
+    private int httpStatus(String uri, String authorization) {
+        return http.get().uri(uri).headers(h -> {
+            if (authorization != null) {
+                h.add("Authorization", authorization);
+            }
+        }).exchange((request, response) -> response.getStatusCode().value());
     }
 
     @Test

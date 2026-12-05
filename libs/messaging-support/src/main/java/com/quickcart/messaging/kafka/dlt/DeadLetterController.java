@@ -21,7 +21,8 @@ import com.quickcart.messaging.kafka.dlt.DeadLetterEntry.Status;
 
 /**
  * Operator endpoints for dead letters (ADR-0011). Every service that consumes Kafka gets these from
- * messaging-support. TODO(phase 3): role {@code ops} only; the gateway does not route /admin.
+ * messaging-support. Role ops/admin: web-support's shared rule for {@code /admin/**} (ADR-0012); the gateway does
+ * not route /admin, so operators reach a service directly.
  */
 @RestController
 @RequestMapping("/admin/dlt")

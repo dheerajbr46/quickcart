@@ -46,6 +46,11 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", e.getMessage());
     }
 
+    @ExceptionHandler(OrderExceptions.NotYourOrders.class)
+    ProblemDetail notYourOrders(OrderExceptions.NotYourOrders e) {
+        return problem(HttpStatus.FORBIDDEN, "NOT_YOUR_ORDERS", e.getMessage());
+    }
+
     @ExceptionHandler(InvalidOrderException.class)
     ProblemDetail invalidOrder(InvalidOrderException e) {
         return problem(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", e.getMessage());

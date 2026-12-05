@@ -47,8 +47,11 @@ Each rider is a state machine on a scheduler:
 - `POST /admin/riders?count=` and `/admin/speed?multiplier=` to control demos.
 
 ### Implementation notes (task 1.9)
-- No Keycloak yet: calls dispatch-service directly (`quickcart.sim.dispatch-base-url`, default `http://localhost:8084`)
-  with `X-Rider-Id`. Phase 3 switches to the gateway (`/api/...`) with a direct-grant token per rider.
+- Since 3.2: calls the gateway (`quickcart.sim.dispatch-base-url`, default `http://localhost:8080/api`). Rider N logs
+  in to Keycloak as `riderN` (password grant, client `quickcart-loadtest`, secrets from `.env`), the token is cached
+  until 60s before expiry, and a 401 drops it and retries once with a fresh login. `quickcart.sim.auth.enabled=false`
+  sends no token. `RiderSimulatorIT`'s fake dispatch also plays Keycloak's token endpoint and checks each call's token
+  belongs to the rider in the path; tests cover one login per rider and re-login after revocation (both mutation-checked).
 - Riders 1..N use dispatch's seeded ids; home store = `stores[(N-1) % 3]`, same order as the dispatch seed. Max 30.
 - `SimulatedRider` is a pure state machine (`STARTING → IDLE → DECIDING → TO_STORE → TO_CUSTOMER → IDLE`, plus
   `RETIRED`) driven by `tick(now, simulation)`; all I/O behind `DispatchApi` / `LocationSink`, so the lifecycle is

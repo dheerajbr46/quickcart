@@ -4,6 +4,14 @@ server:
 spring:
   application:
     name: dispatch-service
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Keycloak realm quickcart (ADR-0012). The gateway checks the token too; this is defense in depth.
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/quickcart}
+          jwk-set-uri: ${KEYCLOAK_JWKS_URI:http://localhost:8180/realms/quickcart/protocol/openid-connect/certs}
+          audiences: quickcart-api
   profiles:
     default: local
   flyway:

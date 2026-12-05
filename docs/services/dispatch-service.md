@@ -90,6 +90,8 @@ On `AssignRider`: create assignment SEARCHING (search_deadline = now + 10 min), 
 | POST | `/riders/{id}/orders/{orderId}/deliver` | outbox `OrderDelivered`, rider AVAILABLE |
 
 All transitions validate the rider owns the assignment and state is correct (409 otherwise).
+Since 3.2 the caller is the JWT `sub` (Keycloak user id = rider id, ADR-0012); a path `{id}` that is not the
+caller is 403 `NOT_YOUR_RIDER`, a token without role `rider` is 403 `FORBIDDEN`.
 
 `CancelAssignment`: any non-terminal state → CANCELLED, free rider if held, ack `AssignmentCancelled`.
 

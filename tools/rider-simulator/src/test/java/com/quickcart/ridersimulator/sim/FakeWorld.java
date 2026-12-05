@@ -26,7 +26,8 @@ class FakeWorld implements DispatchApi, LocationSink {
     static SimProperties properties(double acceptRate, double speedMultiplier) {
         return new SimProperties(1, "http://unused", Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(2),
                 acceptRate, Duration.ofSeconds(1), Duration.ofSeconds(5), 20, speedMultiplier, 1000,
-                List.of(new GeoPoint(17.4401, 78.3489)));
+                List.of(new GeoPoint(17.4401, 78.3489)),
+                new SimProperties.Auth(false, "http://unused", "c", "", "", "rider", Duration.ofSeconds(60)));
     }
 
     /** Every draw returns the same value: 0 = always accept, decide after the minimum delay, wander nowhere. */

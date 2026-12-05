@@ -20,7 +20,12 @@ management:
 quickcart:
   sim:
     riders: 20
-    dispatch-base-url: http://localhost:8084
+    dispatch-base-url: http://localhost:8080/api     # through the gateway, as a rider app would
+    auth:
+      token-url: http://localhost:8180/realms/quickcart/protocol/openid-connect/token
+      client-id: quickcart-loadtest
+      client-secret: ${LOADTEST_CLIENT_SECRET:}    # from .env (infra/run-apps.sh exports it)
+      password: ${SEED_USER_PASSWORD:}
     tick: 500ms
     ping-interval: 2s
     poll-interval: 2s
