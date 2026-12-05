@@ -13,8 +13,11 @@ Accept orders, own order lifecycle, orchestrate the saga. Full saga rules: `docs
 - `client/InventoryClient` — `RestClient` + Resilience4j (timeout 500ms, circuit breaker, retry 2x on GET only)
 
 ## Domain rules
-- `Order.apply(event)` returns the list of commands to send; illegal transition → `IllegalStateTransition`.
-  Keep this pure so the whole saga is unit-testable without Spring or Kafka.
+- `Order.apply(event)` returns a `Transition` (from, to, commands, outcome, reason). A reply that does not fit
+  the current state is **not** an exception: it returns outcome `STALE` (saga rule 3). Throwing would make the
+  consumer retry and dead-letter a harmless duplicate. Keep this pure so the whole saga is unit-testable.
+- Saga state (`SagaInstance`: step, deadline, pending compensations) lives on the order; a timeout that only
+  alerts (RIDER_ASSIGNED, PICKED_UP) clears the deadline so the scanner fires it once.
 - Totals: `itemsSubtotal = Σ price × qty`; `deliveryFee` from config (default 2500 paise); `total = subtotal + fee`.
 - Max 20 line items, max qty 10 per SKU (validation).
 

@@ -55,6 +55,11 @@ order_status_history(id bigserial, order_id uuid, from_status text, to_status te
    - `RiderAssigned` while CANCELLING/CANCELLED → send `CancelAssignment`.
    - `ReservationExpired` while CONFIRMED (payment took longer than the hold) → CANCELLING: VoidPayment
      (+ CancelAssignment if already sent). Stock is already released by inventory.
+     The same applies in RIDER_ASSIGNED (the `ReservationConfirmed`/`ReservationExpired` reply can arrive after
+     the rider): the stock no longer exists, so the order cannot be fulfilled. This is the only cancellation
+     after RIDER_ASSIGNED and it is system-initiated, not a customer cancel.
+     In STOCK_RESERVED it is stale: `ConfirmReservation` is sent on authorization and will itself be
+     answered with `ReservationExpired`, which then cancels as above.
    - `ReservationConfirmed`, `StockCommitted`, `PaymentCaptured` are acks: record them, no state change.
    - Anything else stale → log at WARN with metric `quickcart.saga.stale_reply`, ignore.
 4. **Compensation tracking:** CANCELLING keeps a set of pending compensations; each ack
