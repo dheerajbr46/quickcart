@@ -41,7 +41,7 @@ class DispatchListeners {
      * idempotent by nature and skips the processed_events table (2 writes per ping per rider would
      * be the hottest table in the system for no benefit). Keyed by riderId, so pings stay in order.
      */
-    @KafkaListener(topics = Topics.RIDER_LOCATIONS, id = "rider-locations")
+    @KafkaListener(topics = Topics.RIDER_LOCATIONS, id = "rider-locations", idIsGroup = false)   // group stays dispatch-service (B29)
     void onLocation(EventEnvelope envelope) {
         if (envelopes.payloadOf(envelope) instanceof RiderLocationUpdated ping) {
             dispatch.recordLocation(ping.riderId(), new GeoPoint(ping.lat(), ping.lng()), ping.at());

@@ -396,6 +396,14 @@ class DispatchIT {
     }
 
     @Test
+    void everyListener_consumesInTheServicesOwnGroup(
+            @Autowired org.springframework.kafka.config.KafkaListenerEndpointRegistry listeners) {
+        // A listener id silently becomes the group id unless idIsGroup = false (bug-log B29).
+        assertThat(listeners.getListenerContainers()).isNotEmpty()
+                .allSatisfy(container -> assertThat(container.getGroupId()).isEqualTo("dispatch-service"));
+    }
+
+    @Test
     void riderApi_riderIsTheTokenSubject_andActsOnlyForThemselves() {
         Response forSomeoneElse = http.post().uri("/riders/" + R2 + "/online").header("Authorization", TestTokens.rider(R1))
                 .exchange((request, response) -> new Response(response.getStatusCode().value(), body(response.getBody())));
