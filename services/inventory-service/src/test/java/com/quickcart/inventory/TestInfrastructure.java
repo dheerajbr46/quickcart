@@ -33,4 +33,20 @@ public class TestInfrastructure {
     RedisContainer redis() {
         return new RedisContainer("redis:7.4.12");
     }
+
+    @Bean
+    org.apache.kafka.clients.admin.NewTopic inventoryCommands() {
+        return new org.apache.kafka.clients.admin.NewTopic(com.quickcart.contracts.Topics.INVENTORY_COMMANDS, 6, (short) 1);
+    }
+
+    @Bean
+    org.apache.kafka.clients.admin.NewTopic inventoryEvents() {
+        return new org.apache.kafka.clients.admin.NewTopic(com.quickcart.contracts.Topics.INVENTORY_EVENTS, 6, (short) 1);
+    }
+
+    @Bean
+    org.apache.kafka.clients.admin.NewTopic inventoryCommandsDlt() {
+        return new org.apache.kafka.clients.admin.NewTopic(
+                com.quickcart.contracts.Topics.deadLetter(com.quickcart.contracts.Topics.INVENTORY_COMMANDS), 1, (short) 1);
+    }
 }

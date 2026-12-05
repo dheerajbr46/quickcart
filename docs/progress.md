@@ -11,7 +11,7 @@ Claude Code: update this file at the end of every task (check the box, add a one
 
 ## Phase 1 — Happy path
 - [x] 1.1 inventory: schema, seed, read APIs — 2026-12-04: 3 stores, 51 SKUs (FLASH-001 = 100 each), nearest/products/prices/restock, Redis catalog cache with Postgres fallback.
-- [ ] 1.2 inventory: reservation commands + expiry + concurrency ITs
+- [x] 1.2 inventory: reservation commands + expiry + concurrency ITs — 2026-12-04: conditional UPDATE, SKU lock order, expiry job, all spec ITs + Kafka round trip; mutants (read-check-write, unsorted) caught.
 - [ ] 1.3 order: domain state machine
 - [ ] 1.4 order: API + idempotency + inventory client
 - [ ] 1.5 order: saga orchestrator

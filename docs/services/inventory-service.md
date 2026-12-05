@@ -66,6 +66,21 @@ Other commands:
 - **Expiry job** `@Scheduled(fixedDelay=5s)`: `select ... where status='HELD' and expires_at < now() for update skip locked limit 200`
   → release quantities, status EXPIRED, outbox `ReservationExpired`.
 
+## Implementation decisions (task 1.2)
+- Line items are validated (1..20 SKUs, 1..10 units each), duplicate SKUs merged, then sorted by SKU.
+- Invalid command → `StockReservationFailed(INVALID_REQUEST)`; unknown/inactive store → `STORE_NOT_FOUND`.
+- Same orderId, new eventId: HELD/CONFIRMED/COMMITTED → re-emit `StockReserved` (same reservationId);
+  RELEASED/EXPIRED → `StockReservationFailed(RESERVATION_<status>)`. Two such commands racing are settled by
+  the unique `order_id`: the loser rolls back (its increments too) and is redelivered, then re-emits.
+- `ConfirmReservation` on a HELD row whose `expires_at` passed but which the job has not swept yet is
+  accepted: its stock was never released. After the sweep the answer is `ReservationExpired`.
+- Release, commit and expiry update stock rows one SKU at a time in SKU order (same lock order as reserve);
+  a multi-row `UPDATE ... FROM` would lock in an unspecified order and could deadlock with reservations.
+- `CommitStock` when not CONFIRMED (and not already COMMITTED) still acks, but logs an error and counts
+  `quickcart.inventory.commit_without_reservation`: the saga never commits an unconfirmed order.
+- Verified by mutation: replacing the conditional UPDATE with read-check-write oversells (only the
+  `reserved <= on_hand` CHECK stops it); removing the SKU sort makes the opposite-order test deadlock.
+
 ## REST
 | Method | Path | Notes |
 |---|---|---|
