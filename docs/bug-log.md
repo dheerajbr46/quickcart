@@ -40,6 +40,7 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 | B28 | 3.2 | infra | Keycloak answered every token request from the host with `HTTPS required` | realm `sslRequired: none` (local realm only), smoke logs in on every run |
 | B29 | 1.8 → 3.3 | messaging (latent) | `@KafkaListener(id=…)` made the listener id the **consumer group**: dispatch's pings ran in group `rider-locations` | `idIsGroup = false`; ITs assert every container's group is the service name |
 | B30 | 3.4 | gateway | Browser CORS preflight for `/api/track/**` failed: the route matches GET only, so OPTIONS matched no route | `globalcors.add-to-simple-url-handler-mapping`; `GatewayIT` preflight test (fails without it) |
+| B31 | 3.5 (test) | tracking tests | `TwoInstancesIT` failed once in a full build: instance A got partitions 48s after start | wait for A's assignment before publishing; test session timeout 6s |
 
 ## Details
 
@@ -224,9 +225,22 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 - **Fix:** `globalcors.add-to-simple-url-handler-mapping: true`; `GatewayIT` now preflights the track route (fails
   without the setting, verified). Lesson: drive the real client (a browser) at least once; curl does not do CORS.
 
+### B31 — Flaky two-instance test: a dead group member held the partitions for 45s (test only)
+- **Symptom:** passed alone and in one full build, failed in the next: the first event never reached instance B
+  within 30s.
+- **Root cause (from the consumer logs):** instance B starts (and stops its listeners) before instance A; its
+  consumers stopped mid-rebalance (`NotCoordinatorException`, the topics were still being created), so they left the
+  group uncleanly and the broker kept them as members until `session.timeout.ms` (45s). A's consumers were assigned
+  partitions 48s after A started; the test published at once and waited 30s.
+- **Fix:** the test waits until A owns all 6 partitions of each topic before publishing, and test consumers use
+  `session.timeout.ms=6000`. Production note: the same 45s stall happens when an instance is killed (not stopped)
+  during a deploy — a reason to keep graceful shutdown and to consider a lower session timeout (Phase 4 chaos C-test).
+
 ## Known limitations (deliberate, tracked)
 - A rider who declined or let an offer expire is never re-offered that order; if every nearby rider passes, the order waits for new riders until the 10-minute search deadline, then fails and is cancelled.
 - A payment the PSP keeps answering `PENDING` stays pending (visible in `quickcart.payment.resolver` metrics, not escalated).
 - If the rider simulator restarts while dispatch holds one of its riders OFFERED/ASSIGNED, that rider gets 409 on `online` and waits.
 - Kafka has no persistent volume locally: `make down` discards messages.
+- mock-psp keeps authorizations in memory: after it restarts, reconciliation of that day reports the earlier
+  captures as MISSING_IN_PSP (true from the mock's point of view; a real PSP does not forget).
 - The outbox relay sends sequentially (one broker round trip per row); pipelining is the upgrade if load tests need it.

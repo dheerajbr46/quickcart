@@ -35,7 +35,7 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [x] 3.2 Keycloak + resource servers — 2026-12-05: realm import (ids = domain ids, audience mapper, secrets via placeholders), `libs/web-support` (ADR-0012), all services on JWT, simulator logs in, smoke via gateway; live checks: 401/403/404/429 as designed. Bug B28.
 - [x] 3.3 tracking-service — 2026-12-05: Redis state with Lua CAS, pub/sub fan-out, SSE snapshot/heartbeat/throttle, log notifier once per status (ADR-0013); `TrackingIT` 7 + `TwoInstancesIT`; 5 mutants killed. Found B29 (listener id = group).
 - [x] 3.4 tracking page — 2026-12-05: PKCE login, demo order, Leaflet map with moving rider, timeline, ETA; verified in a real browser (found B30, CORS preflight). Screenshot `docs/images/tracking-live.png`.
-- [ ] 3.5 reconciliation
+- [x] 3.5 reconciliation — 2026-12-05: nightly + `POST /admin/reconciliation`, four outcomes with midnight tolerance, stored report, gauge (ADR-0014); `ReconciliationTest` 7, `ReconciliationIT` 4, 5 mutants killed; live run matched a fresh order.
 
 ## Phase 4 — Prove it
 - [ ] 4.1 tracing

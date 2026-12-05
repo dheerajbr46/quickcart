@@ -50,6 +50,8 @@ quickcart:
       interval: 10s
       stale-after: 30s
       batch-size: 50
+    reconciliation:
+      cron: "0 30 2 * * *"   # UTC; reconciles yesterday
 
 # Retry wraps the breaker (see PspResilience). Only "PSP unavailable" (5xx, timeout, connection error) is
 # retried, which is safe because every call carries the same Idempotency-Key; a 4xx is an answer, not a failure.

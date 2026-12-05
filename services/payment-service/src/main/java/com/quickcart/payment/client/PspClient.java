@@ -1,6 +1,10 @@
 package com.quickcart.payment.client;
 
 import java.net.http.HttpClient;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.ObjectProvider;
@@ -15,6 +19,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.quickcart.payment.config.PaymentProperties;
 import com.quickcart.payment.domain.Payment;
 import com.quickcart.payment.domain.PspOperation;
+import com.quickcart.payment.domain.recon.Reconciliation;
 
 import io.micrometer.observation.ObservationRegistry;
 
@@ -76,6 +81,33 @@ public class PspClient {
         } catch (ResourceAccessException e) {
             return new PspLookup.Unavailable(e.getMessage());
         }
+    }
+
+    /**
+     * The PSP's settlement for one UTC day. One attempt: the caller (a nightly job or an operator) simply runs again.
+     *
+     * @throws SettlementUnavailableException if the PSP does not answer with the list
+     */
+    public List<Reconciliation.SettlementLine> settlements(LocalDate date) {
+        try {
+            return rest.get().uri("/v1/settlements?date={date}", date).exchange((request, response) -> {
+                if (response.getStatusCode().value() != 200) {
+                    throw new SettlementUnavailableException("PSP settlement for " + date + ": HTTP " + response.getStatusCode().value());
+                }
+                SettlementItem[] items = response.bodyTo(SettlementItem[].class);
+                if (items == null) {
+                    throw new SettlementUnavailableException("PSP settlement for " + date + ": empty body");
+                }
+                return Arrays.stream(items).map(i -> new Reconciliation.SettlementLine(i.pspReference(), i.amountMinor(),
+                        i.currency(), i.capturedAt())).toList();
+            });
+        } catch (ResourceAccessException e) {
+            throw new SettlementUnavailableException("PSP settlement for " + date + ": " + e.getMessage());
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record SettlementItem(String pspReference, long amountMinor, String currency, Instant capturedAt) {
     }
 
     private PspResponse post(String path, String idempotencyKey, Map<String, Object> body) {

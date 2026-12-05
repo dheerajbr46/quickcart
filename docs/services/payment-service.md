@@ -38,10 +38,10 @@ create table ledger_line (
   direction text not null check (direction in ('DEBIT','CREDIT')),
   amount_minor bigint not null check (amount_minor > 0)
 );
-create table reconciliation_run (
-  id uuid primary key, settlement_date date not null unique, status text,
-  matched int, missing_in_ledger int, missing_in_psp int, amount_mismatch int,
-  report jsonb, created_at timestamptz not null default now()
+create table reconciliation_run (           -- V2; status CLEAN | DISCREPANCIES; re-run replaces (updated_at)
+  id uuid primary key, settlement_date date not null unique, status text not null,
+  matched int not null, missing_in_ledger int not null, missing_in_psp int not null, amount_mismatch int not null,
+  report jsonb not null, created_at timestamptz not null default now(), updated_at timestamptz not null default now()
 );
 ```
 Invariant (enforced in code + checked by a test and a scheduled assertion): for every journal entry,
@@ -133,3 +133,21 @@ Expose metric `quickcart.recon.discrepancies`.
 - IT: duplicate webhook → one transition, one event.
 - IT: Void arriving before PSP webhook for authorize → ends VOIDED, no stuck AUTHORIZED.
 - IT: reconciliation detects an injected mismatch.
+
+## Implementation decisions (task 3.5, ADR-0014)
+- Pure comparison in `domain/recon/Reconciliation` (unit-tested); `ReconciliationService` fetches the PSP settlement
+  for D and D-1, reads our captures (by reference, any date; and journaled on D), compares, upserts the run, updates
+  the gauge `quickcart.recon.discrepancies{kind}`.
+- Ledger amount = the capture journal's `PSP_CLEARING` debit. A capture journaled on D but settled by the PSP on D-1
+  is not a discrepancy (midnight boundary). Reconciliation never changes payments or the ledger.
+- Nightly `@Scheduled(cron = quickcart.payment.reconciliation.cron, zone = UTC)`, default `0 30 2 * * *`, reconciles
+  yesterday; failures are logged with the manual re-run command.
+- API (ops, `/admin/**`, service port only): `POST /admin/reconciliation?date=YYYY-MM-DD` → summary + discrepancies
+  (future date 400; PSP unavailable 503 `PSP_UNAVAILABLE`, nothing stored); `GET /admin/reconciliation/{date}` →
+  stored run or 404 `RECONCILIATION_NOT_FOUND`.
+- Tests: `ReconciliationTest` (7) for each rule; `ReconciliationIT` (4): one day with every kind (matched, amount
+  mismatch, unknown reference, stuck CAPTURE_PENDING, journaled-not-settled, late webhook across midnight) → API,
+  stored row and gauges; re-run replaces the row and clears the gauge; PSP 500 → 503 and nothing stored; auth/400/404.
+  Mutation-checked: midnight tolerance, amount comparison, not-journaled check, upsert, gauge update.
+- Live check: mock-psp keeps authorizations in memory, so restarting it makes earlier captures MISSING_IN_PSP —
+  reconciliation reports exactly that; a fresh order reconciles MATCHED.
