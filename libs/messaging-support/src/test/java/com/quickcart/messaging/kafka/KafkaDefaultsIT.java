@@ -49,6 +49,17 @@ class KafkaDefaultsIT {
     @Autowired
     DataSource dataSource;
 
+    @Autowired
+    org.springframework.kafka.core.ConsumerFactory<?, ?> consumerFactory;
+
+    @Test
+    void consumers_startFromEarliest_soANewGroupNeverSkipsMessagesPublishedBeforeItJoined() {
+        assertThat(consumerFactory.getConfigurationProperties())
+                .containsEntry(org.apache.kafka.clients.consumer.ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
+                .containsEntry(org.apache.kafka.clients.consumer.ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
+                .containsEntry(org.apache.kafka.clients.consumer.ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
+    }
+
     @Test
     void redeliveredEvent_isAppliedOnce_withIdsInMdc() {
         UUID order = UUID.randomUUID();

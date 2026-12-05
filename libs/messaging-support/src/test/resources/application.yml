@@ -6,9 +6,6 @@ spring:
   datasource:
     hikari:
       maximum-pool-size: 20
-  kafka:
-    consumer:
-      auto-offset-reset: earliest
 
 quickcart:
   messaging:

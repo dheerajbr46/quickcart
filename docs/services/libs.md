@@ -50,7 +50,8 @@ of one event are safe: the second insert waits on the first transaction's uncomm
 
 ### Kafka defaults
 Customizes Boot's factories (so `@ServiceConnection` keeps working): producer `acks=all` + idempotence;
-consumer `enable.auto.commit=false` (container commits after the listener), `read_committed`, group id =
+consumer `auto.offset.reset=earliest` (a new group must not skip messages published before it joined; found
+in the 1.4 smoke test), `enable.auto.commit=false` (container commits after the listener), `read_committed`, group id =
 `spring.application.name` unless set, value = `ErrorHandlingDeserializer` → `EnvelopeDeserializer` (envelope without
 eventId/eventType/aggregateId/payload is rejected). `DefaultErrorHandler`: 3 attempts (200ms, 400ms backoff), then
 `<topic>.DLT` via `DeadLetterPublishingRecoverer` (partition chosen by Kafka; DLTs have 1 partition). Not retried:

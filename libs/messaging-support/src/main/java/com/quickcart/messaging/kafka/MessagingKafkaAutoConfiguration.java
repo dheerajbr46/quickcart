@@ -63,6 +63,11 @@ public class MessagingKafkaAutoConfiguration {
             config.put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed");
             config.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, ErrorHandlingDeserializer.class);
             config.put(ErrorHandlingDeserializer.VALUE_DESERIALIZER_CLASS, EnvelopeDeserializer.class);
+            // Kafka's default, "latest", makes a new consumer group skip whatever was published
+            // before it got its partitions: on a first deploy that silently loses commands.
+            if (!factory.getConfigurationProperties().containsKey(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG)) {
+                config.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+            }
             if (!factory.getConfigurationProperties().containsKey(ConsumerConfig.GROUP_ID_CONFIG)) {
                 config.put(ConsumerConfig.GROUP_ID_CONFIG, environment.getRequiredProperty("spring.application.name"));
             }
