@@ -36,6 +36,7 @@
         <!-- Same version Spring Boot 4.2.0 manages; keep the two in step. -->
         <testcontainers.version>2.0.5</testcontainers.version>
         <springdoc.version>3.2.1</springdoc.version>
+        <wiremock.version>3.13.2</wiremock.version>
         <resilience4j.version>2.4.0</resilience4j.version>
     </properties>
 
@@ -67,6 +68,11 @@
                 <version>${resilience4j.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.wiremock</groupId>
+                <artifactId>wiremock-standalone</artifactId>
+                <version>${wiremock.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.quickcart</groupId>

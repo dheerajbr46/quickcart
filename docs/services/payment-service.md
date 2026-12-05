@@ -74,6 +74,31 @@ fetch `GET mock-psp /v1/settlements?date=` (list of captured psp_reference + amo
 CAPTURED payments for that date: matched / missing_in_ledger / missing_in_psp / amount_mismatch. Store report.
 Expose metric `quickcart.recon.discrepancies`.
 
+## Implementation decisions (task 1.7)
+- **Never call the PSP inside a transaction.** Each command: one transaction (dedupe row + state change, e.g.
+  insert `AUTH_PENDING`) commits, then the PSP is called, then the result is applied in a new transaction. A crash
+  in between leaves a `*_PENDING` row for the Phase 2 resolver.
+- `pspReference` is stored from the 202 response (or the first webhook, whichever is first), so a void can be sent
+  before the authorization outcome is known.
+- Every status change is a compare-and-set (`UPDATE … WHERE status = ANY(:from) RETURNING`). Races like "void vs.
+  authorization webhook" are settled by Postgres; the loser's update matches no row and it does nothing.
+- Webhook: HMAC verified over the raw bytes **before** parsing, compared in constant time; dedupe on
+  `psp_event_id` in the same transaction as the transition; a webhook for an unknown payment answers 404 so the
+  PSP redelivers it (the dedupe row rolls back with it).
+- Late/odd webhooks: `AUTHORIZATION_SUCCEEDED` after we voided → ignored (the void won); `AUTHORIZATION_DECLINED`
+  while `VOID_PENDING` → `VOIDED` + `PaymentVoided` (nothing is held).
+- `VoidPayment` with no payment row → ack `PaymentVoided(paymentId=null)`: `AuthorizePayment` for that order would
+  be earlier on the same partition, so it cannot arrive later. After `AUTH_FAILED` → ack at once.
+- Ledger: commission in **basis points** (int, default 1000) and floored to the paisa; remainder to the merchant;
+  zero-amount lines omitted. The DB enforces the invariant too: a **deferred constraint trigger** rejects an
+  unbalanced journal at COMMIT, and `ledger_line`/`journal_entry` are append-only (triggers). A scheduled job
+  exports `quickcart.ledger.unbalanced_entries` (always 0).
+- `payment_attempt.idempotency_key` is indexed, not unique: retries of one operation reuse the key, and the table
+  must record every call. `payment.correlation_id` added so webhook-driven events keep the saga's correlation id.
+- The PSP client pins HTTP/1.1: the JDK client's h2c upgrade attempt was reset by Jetty (WireMock).
+- Verified against the real mock-psp over Kafka: authorize → AUTHORIZED, `tok_decline` → AUTH_FAILED,
+  capture → CAPTURED with the 4-line journal (12499 = 9000 + 999 + 2500).
+
 ## REST
 - `GET /payments/{orderId}` (owner or ops), `GET /admin/ledger/balances`, `POST /admin/reconciliation?date=`
 - `POST /webhooks/psp` (not routed through gateway auth; HMAC-verified)

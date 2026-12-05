@@ -4,13 +4,34 @@ server:
 spring:
   application:
     name: payment-service
+  profiles:
+    default: local
+  flyway:
+    locations: classpath:db/migration,classpath:db/messaging
+  kafka:
+    listener:
+      concurrency: 3      # payment.commands has 6 partitions
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus,metrics
   endpoint:
     health:
       probes:
         enabled: true
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+quickcart:
+  payment:
+    psp-base-url: http://localhost:8090
+    psp-timeout: 2s
+    # Empty when unset, so @NotBlank fails startup (a bare placeholder would bind its own text).
+    webhook-secret: ${PSP_WEBHOOK_SECRET:}
+    commission-bps: 1000

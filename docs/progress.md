@@ -16,7 +16,7 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [x] 1.4 order: API + idempotency + inventory client — 2026-12-04: per-customer idempotency (ADR-0008), Resilience4j retry+breaker, 14 ITs over a real HTTP fake; E2E smoke against real inventory found the offset-reset bug.
 - [x] 1.5 order: saga orchestrator — 2026-12-04: orchestrator + reply listener; ITs: happy path → DELIVERED, decline → CANCELLED, duplicate, re-emit, late auth, racing compensation acks (mutant caught).
 - [x] 1.6 mock-psp — 2026-12-04: in-memory PSP, idempotent auth/capture/void/settlements, signed retried webhooks, chaos wired (defaults 0); 12 tests.
-- [ ] 1.7 payment: authorize/capture/void + ledger
+- [x] 1.7 payment: authorize/capture/void + ledger — 2026-12-04: commands + PSP client + HMAC webhooks + CAS state machine + ledger (DB-enforced balance, append-only); 27 tests (WireMock) + smoke vs real mock-psp.
 - [ ] 1.8 dispatch: matching + rider APIs
 - [ ] 1.9 rider-simulator
 - [ ] 1.10 e2e smoke

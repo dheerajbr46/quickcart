@@ -1,0 +1,94 @@
+package com.quickcart.payment.client;
+
+import java.net.http.HttpClient;
+import java.util.Map;
+
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClient.RequestHeadersSpec.ConvertibleClientHttpResponse;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.quickcart.payment.config.PaymentProperties;
+import com.quickcart.payment.domain.Payment;
+import com.quickcart.payment.domain.PspOperation;
+
+import io.micrometer.observation.ObservationRegistry;
+
+/**
+ * mock-psp over HTTP. Every call carries an Idempotency-Key (paymentId:OPERATION), so repeating a
+ * call after a timeout can never charge twice.
+ * TODO(phase 2): Resilience4j retry (3x with backoff on Unavailable; safe because of the key) and
+ * a circuit breaker; plus {@code lookup(key)} for the AUTH_UNKNOWN resolver.
+ */
+@Component
+public class PspClient {
+
+    private final RestClient rest;
+
+    PspClient(PaymentProperties properties, ObjectProvider<ObservationRegistry> observations) {
+        // HTTP/1.1: the JDK client otherwise attempts an h2c upgrade on plain http, which some servers reset.
+        HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(properties.pspTimeout()).build();
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(http);
+        requestFactory.setReadTimeout(properties.pspTimeout());
+        this.rest = RestClient.builder()
+                .baseUrl(properties.pspBaseUrl().toString())
+                .requestFactory(requestFactory)
+                .observationRegistry(observations.getIfAvailable(() -> ObservationRegistry.NOOP))
+                .build();
+    }
+
+    public PspResponse authorize(Payment payment, String token) {
+        return post("/v1/authorizations", payment.pspKey(PspOperation.AUTHORIZE),
+                Map.of("amountMinor", payment.amountMinor(), "currency", payment.currency(), "token", token));
+    }
+
+    public PspResponse capture(Payment payment) {
+        return post("/v1/captures", payment.pspKey(PspOperation.CAPTURE), Map.of("pspReference", payment.pspReference()));
+    }
+
+    public PspResponse voidAuthorization(Payment payment) {
+        return post("/v1/voids", payment.pspKey(PspOperation.VOID), Map.of("pspReference", payment.pspReference()));
+    }
+
+    private PspResponse post(String path, String idempotencyKey, Map<String, Object> body) {
+        try {
+            return rest.post().uri(path)
+                    .header("Idempotency-Key", idempotencyKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .exchange((request, response) -> toResponse(response));
+        } catch (ResourceAccessException e) {
+            return new PspResponse.Unavailable(null, e.getMessage());
+        }
+    }
+
+    private static PspResponse toResponse(ConvertibleClientHttpResponse response) throws java.io.IOException {
+        int status = response.getStatusCode().value();
+        if (response.getStatusCode().is2xxSuccessful()) {
+            Body body = response.bodyTo(Body.class);
+            return new PspResponse.Accepted(status, body == null ? null : body.pspReference());
+        }
+        if (response.getStatusCode().is4xxClientError()) {
+            Body body = readQuietly(response);
+            return new PspResponse.Rejected(status, body == null ? null : body.code());
+        }
+        return new PspResponse.Unavailable(status, "HTTP " + status);
+    }
+
+    private static Body readQuietly(ConvertibleClientHttpResponse response) {
+        try {
+            return response.bodyTo(Body.class);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record Body(String pspReference, String code) {
+    }
+}
