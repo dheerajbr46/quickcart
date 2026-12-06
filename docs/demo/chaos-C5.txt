@@ -1,0 +1,16 @@
+=== C5  2026-12-06T04:07:01Z  rate=3/s duration=60s
+[04:07:02] start a second order-service instance
+[04:08:31] kill order-service-1
+[04:09:47] restart order-service-1, remove instance 2
+[04:10:14] waiting: 94 orders non-terminal, 0 unpublished
+[04:11:24] waiting: 69 orders non-terminal, 0 unpublished
+[04:12:35] waiting: 46 orders non-terminal, 0 unpublished
+[04:13:44] waiting: 23 orders non-terminal, 0 unpublished
+[04:14:56] waiting: 1 orders non-terminal, 0 unpublished
+[04:15:08] settled after 250s
+outcomes of this run's orders:
+  DELIVERED 120
+  STOCK_TIMEOUT 57
+  ledger debits=13518199 credits=13518199
+invariants: hold (only the known B27/B39 rows, if any)
+RESULT C5: PASS

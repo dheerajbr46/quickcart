@@ -1,6 +1,6 @@
 COMPOSE = docker compose -f infra/docker-compose.yml --env-file .env
 
-.PHONY: up down logs topics reset verify apps apps-stop smoke check-isolation check-invariants test-invariants otel-agent images up-all down-all
+.PHONY: up down logs topics reset verify apps apps-stop smoke check-isolation check-invariants test-invariants otel-agent images up-all down-all chaos demo
 
 # Compose is run with --env-file .env, so every compose target needs the file to exist.
 .env:
@@ -76,4 +76,14 @@ up-all: .env otel-agent
 down-all: .env
 	$(COMPOSE) --profile apps down
 
-# Claude Code: add k8s-up targets in Phase 5.
+# Chaos scenarios (docs/06): make chaos C=C1 | make chaos C=all. Needs `make up-all`.
+chaos: .env
+	load-tests/chaos/run.sh $(or $(C),all)
+
+# Recorded demo: API scenarios transcript + browser recording of the happy path (needs a Playwright install:
+# PLAYWRIGHT_MODULE=<path to node_modules/playwright>).
+demo: .env
+	load-tests/demo/scenarios.sh | tee docs/demo/scenarios.txt
+	set -a; . ./.env; set +a; node load-tests/demo/record-happy-path.mjs
+
+# Phase 5 (Kubernetes) is not built.

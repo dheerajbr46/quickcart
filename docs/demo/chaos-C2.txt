@@ -1,0 +1,13 @@
+=== C2  2026-12-06T03:46:27Z  rate=3/s duration=60s
+[03:46:28] PSP chaos on
+[03:47:53] PSP chaos off
+[03:48:37] waiting: 30 orders non-terminal, 6 unpublished
+[03:49:50] waiting: 1 orders non-terminal, 0 unpublished
+[03:50:13] settled after 80s
+outcomes of this run's orders:
+  PAYMENT_PSP_UNAVAILABLE 115
+  DELIVERED 53
+  PAYMENT_TIMEOUT 1
+  ledger debits=9508799 credits=9508799
+invariants: hold (only the known B27/B39 rows, if any)
+RESULT C2: PASS

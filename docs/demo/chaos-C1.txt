@@ -1,0 +1,18 @@
+=== C1  2026-12-06T03:34:47Z  rate=3/s duration=60s
+[03:35:03] kill payment-service
+[03:36:05] start payment-service
+[03:36:34] waiting: 181 orders non-terminal, 3 unpublished
+[03:37:45] waiting: 56 orders non-terminal, 0 unpublished
+[03:38:55] waiting: 56 orders non-terminal, 0 unpublished
+[03:40:03] waiting: 56 orders non-terminal, 0 unpublished
+[03:41:14] waiting: 56 orders non-terminal, 0 unpublished
+[03:42:26] waiting: 56 orders non-terminal, 22 unpublished
+[03:43:33] waiting: 46 orders non-terminal, 0 unpublished
+[03:44:42] waiting: 17 orders non-terminal, 0 unpublished
+[03:45:39] settled after 470s
+outcomes of this run's orders:
+  PAYMENT_TIMEOUT 119
+  DELIVERED 62
+  ledger debits=8919799 credits=8919799
+invariants: hold (only the known B27/B39 rows, if any)
+RESULT C1: PASS

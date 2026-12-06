@@ -1,0 +1,52 @@
+# QuickCart scenarios — 2026-12-06T04:16:19Z
+
+## 1. Happy path: 2 items, card OK -> DELIVERED (saga + rider simulator)
+  POST /orders -> HTTP 202  {"orderId":"01a24991-3165-76ee-a870-9187954c4c03","status":"PENDING"}
+    2026-12-06T04:16:21.861538Z  - -> PENDING  (PLACED)
+    2026-12-06T04:16:22.028205Z  PENDING -> STOCK_RESERVED  (STOCK_RESERVED)
+    2026-12-06T04:16:22.450771Z  STOCK_RESERVED -> CONFIRMED  (PAYMENT_AUTHORIZED)
+    2026-12-06T04:16:25.109055Z  CONFIRMED -> RIDER_ASSIGNED  (RIDER_ASSIGNED)
+    2026-12-06T04:16:25.859745Z  RIDER_ASSIGNED -> PICKED_UP  (PICKED_UP)
+    2026-12-06T04:16:37.043869Z  PICKED_UP -> DELIVERED  (DELIVERED)
+
+## 2. Payment declined -> stock released, CANCELLED (PAYMENT_DECLINED)
+  POST /orders -> HTTP 202  {"orderId":"01a24991-70ed-7e43-85ff-bd90d824a648","status":"PENDING"}
+    2026-12-06T04:16:38.125039Z  - -> PENDING  (PLACED)
+    2026-12-06T04:16:38.260726Z  PENDING -> STOCK_RESERVED  (STOCK_RESERVED)
+    2026-12-06T04:16:38.684225Z  STOCK_RESERVED -> CANCELLING  (PAYMENT_DECLINED)
+    2026-12-06T04:16:38.805464Z  CANCELLING -> CANCELLED  (PAYMENT_DECLINED)
+
+## 3. Out of stock: SNACK-001 has 0 left -> 409 OUT_OF_STOCK up front (availability pre-check; a race lost after the 202 is cancelled STOCK_UNAVAILABLE by the saga, see the flash sale)
+  POST /orders -> HTTP 409  {"code":"OUT_OF_STOCK","detail":"Not enough stock for: [SNACK-001]"}
+
+## 3b. Quantity above the per-item cap (10) -> 400
+  POST /orders -> HTTP 400  {"code":"VALIDATION_FAILED","detail":"Validation failure"}
+
+## 4. Unknown SKU
+  POST /orders -> HTTP 422  {"code":"PRODUCT_NOT_AVAILABLE","detail":"Not sold at this store: [NOPE-999]"}
+
+## 5. Drop-off outside every store's radius (Mumbai)
+  POST /orders -> HTTP 422  {"code":"NO_STORE_IN_RANGE","detail":"No store delivers to this location"}
+
+## 6. Validation: no items -> 400
+  POST /orders -> HTTP 400  {"code":"VALIDATION_FAILED","detail":"Validation failure"}
+
+## 7. Idempotent retry: same key twice -> same order, one charge; same key + different body -> rejected
+  POST /orders -> HTTP 202  {"orderId":"01a24991-8166-7798-b68f-dabb757f0d11","status":"PENDING"}
+  POST /orders -> HTTP 202  {"orderId":"01a24991-8166-7798-b68f-dabb757f0d11","status":"PENDING"}
+  same orderId both times: yes
+  POST /orders -> HTTP 422  {"code":"IDEMPOTENCY_KEY_REUSED","detail":"This Idempotency-Key was already used with a different request body"}
+
+## 8. No token -> 401
+  POST /orders -> HTTP 401  {"code":"UNAUTHENTICATED","detail":"A bearer token is required"}
+
+## 9. Rider token placing an order -> 403
+  POST /orders -> HTTP 403  {"code":"FORBIDDEN","detail":"The token does not grant access to this resource"}
+
+## 10. Another customer's order -> 404 (no existence leak)
+  GET /orders/01a24991-8166-7798-b68f-dabb757f0d11 as customer2 -> HTTP 404
+
+## 11. Rate limit: 15 orders in a burst by one customer (5/s, burst 10) -> 429 + Retry-After
+429 429 429 429 429 202 202 202 202 202 202 202 202 202 202 
+
+# done

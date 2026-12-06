@@ -1,0 +1,8 @@
+=== C6  2026-12-06T04:02:38Z  rate=3/s duration=60s
+  before (drop 0 %):  {"matched":937,"discrepancies":133}
+  after (drop 50 %):  {"matched":467,"byKind":{"MISSING_IN_PSP":603}}
+  (50 % instead of docs' 2 %: on a few hundred captures 2 % may drop none; the mechanism is the same)
+outcomes of this run's orders:
+  ledger debits=12133699 credits=12133699
+invariants: hold (only the known B27/B39 rows, if any)
+RESULT C6: PASS

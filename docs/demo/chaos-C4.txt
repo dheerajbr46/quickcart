@@ -1,0 +1,12 @@
+=== C4  2026-12-06T03:57:27Z  rate=3/s duration=60s
+[03:57:55] freeze postgres 8s (1/3)
+[03:58:15] freeze postgres 8s (2/3)
+[03:58:35] freeze postgres 8s (3/3)
+[03:58:47] waiting: 41 orders non-terminal, 0 unpublished
+[03:59:57] waiting: 10 orders non-terminal, 0 unpublished
+[04:00:20] settled after 80s
+outcomes of this run's orders:
+  DELIVERED 60
+  ledger debits=12133699 credits=12133699
+invariants: hold (only the known B27/B39 rows, if any)
+RESULT C4: PASS
