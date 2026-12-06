@@ -19,7 +19,7 @@ and rider dispatch through Kafka, with a live tracking map.
 
 ## Architecture
 <!-- diagram image -->
-See [docs/01-architecture.md](docs/01-architecture.md) and the [ADRs](docs/adr).
+See [docs/01-architecture.md](docs/01-architecture.md), the [diagrams](docs/diagrams.md) (end-to-end, HLD, sequences, LLD) and the [ADRs](docs/adr).
 
 ## Results
 Measured on a laptop (M1 Pro, everything in one 7.75 GiB Docker VM, 100 % tracing) — [details and limits](docs/results.md).

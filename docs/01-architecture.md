@@ -1,5 +1,7 @@
 # 01 — Architecture
 
+Full diagram set (end-to-end, HLD, 8 sequence diagrams, state machines, class and ER diagrams): [diagrams.md](diagrams.md).
+
 ## Context diagram
 ```mermaid
 flowchart LR
