@@ -79,6 +79,8 @@ class SagaFlowIT {
 
     @Test
     void happyPath_reachesDelivered_withEveryTransitionRecordedAndPublished() {
+        long confirmedBefore = timerCount("quickcart.saga.time_to_confirmed");
+        long deliveredBefore = timerCount("quickcart.saga.duration", "outcome", "DELIVERED");
         UUID orderId = place("tok_visa");
 
         await().atMost(Duration.ofSeconds(60)).until(() -> status(orderId).equals("DELIVERED"));
@@ -101,10 +103,14 @@ class SagaFlowIT {
         await().atMost(Duration.ofSeconds(30)).until(() -> version(orderId) == 8);
         assertThat(status(orderId)).isEqualTo("DELIVERED");
         assertThat(eventTypes(orderId)).hasSize(12);
+        // The dashboard's latency panels: placed → CONFIRMED (load-test SLO) and placed → terminal.
+        assertThat(timerCount("quickcart.saga.time_to_confirmed")).isEqualTo(confirmedBefore + 1);
+        assertThat(timerCount("quickcart.saga.duration", "outcome", "DELIVERED")).isEqualTo(deliveredBefore + 1);
     }
 
     @Test
     void paymentDeclined_compensatesAndEndsCancelled() {
+        long confirmedBefore = timerCount("quickcart.saga.time_to_confirmed");
         UUID orderId = place("tok_decline");
 
         await().atMost(Duration.ofSeconds(60)).until(() -> status(orderId).equals("CANCELLED"));
@@ -116,6 +122,7 @@ class SagaFlowIT {
                 .isEqualTo("PAYMENT_DECLINED");
         assertThat(jdbc.queryForObject("select cardinality(pending_compensations) from saga_instance where order_id = ?",
                 Integer.class, orderId)).isZero();
+        assertThat(timerCount("quickcart.saga.time_to_confirmed")).isEqualTo(confirmedBefore);   // never confirmed
     }
 
     @Test
@@ -272,5 +279,10 @@ class SagaFlowIT {
 
     private double duplicates() {
         return meters.counter("quickcart.saga.duplicate_reply", "type", "StockReserved").count();
+    }
+
+    private long timerCount(String name, String... tags) {
+        var timer = meters.find(name).tags(tags).timer();
+        return timer == null ? 0 : timer.count();
     }
 }

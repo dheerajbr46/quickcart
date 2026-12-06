@@ -23,6 +23,19 @@ spring:
       concurrency: 3      # payment.commands has 6 partitions
 
 management:
+  # Custom meters to the lgtm container (the OTel agent exports traces, logs and JVM/HTTP/Kafka metrics itself).
+  otlp:
+    metrics:
+      export:
+        enabled: ${QUICKCART_OTLP_METRICS:false}
+        url: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318}/v1/metrics
+        step: 10s
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        quickcart: true      # every quickcart.* timer gets buckets, so Grafana can compute p50/p95/p99
   endpoints:
     web:
       exposure:

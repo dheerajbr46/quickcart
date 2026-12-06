@@ -41,6 +41,8 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 | B29 | 1.8 → 3.3 | messaging (latent) | `@KafkaListener(id=…)` made the listener id the **consumer group**: dispatch's pings ran in group `rider-locations` | `idIsGroup = false`; ITs assert every container's group is the service name |
 | B30 | 3.4 | gateway | Browser CORS preflight for `/api/track/**` failed: the route matches GET only, so OPTIONS matched no route | `globalcors.add-to-simple-url-handler-mapping`; `GatewayIT` preflight test (fails without it) |
 | B31 | 3.5 (test) | tracking tests | `TwoInstancesIT` failed once in a full build: instance A got partitions 48s after start | wait for A's assignment before publishing; test session timeout 6s |
+| B32 | 4.2 | order ← inventory (cold start) | 3 of 4 concurrent orders right after a restart: 503 `INVENTORY_UNAVAILABLE`, cause not logged anywhere | cause now logged; measured: first `/prices` calls took 0.85–1.45s vs a 500ms client budget; warm-up before load tests; options documented |
+| B33 | 4.2 | saga after restart | orders placed just after an order-service restart were cancelled `STOCK_TIMEOUT` although inventory answered | not a consistency bug (late reply compensated); the restarted consumer got partitions ~30s later — investigated in chaos C5 |
 
 ## Details
 
@@ -235,6 +237,29 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 - **Fix:** the test waits until A owns all 6 partitions of each topic before publishing, and test consumers use
   `session.timeout.ms=6000`. Production note: the same 45s stall happens when an instance is killed (not stopped)
   during a deploy — a reason to keep graceful shutdown and to consider a lower session timeout (Phase 4 chaos C-test).
+
+### B32 — 503s after every restart, and no trace of why in the logs (found while building the dashboard)
+- **Symptom:** the new HTTP panel showed `POST /orders` 500/503 although every smoke run I had looked at passed —
+  I had launched 4 runs in parallel and discarded their output (process slip: never discard output you haven't read).
+  Rerun: 3 of 4 concurrent orders → 503 `INVENTORY_UNAVAILABLE`, minutes after `run-apps start`.
+- **Diagnosis (Tempo, not guesses):** in both failing traces inventory answered `GET /stores/{id}/prices` with 200,
+  but after 1.45s and 0.85s; the SQL only started at +2.03s in both. The order service gives each attempt 500ms (2
+  retries), so all attempts timed out. With warm JVMs, 8/8 and then 12/12 concurrent orders succeeded. Cause: first
+  execution of that code path — class loading/JIT plus the agent instrumenting classes as they load.
+- **Second problem:** `ApiExceptionHandler` returned the 503 without logging the cause — the only evidence was the
+  trace. Now logged at WARN with the cause.
+- **Decision:** behaviour is as designed (503 + `Retry-After: 2`, client retries with the same Idempotency-Key, so no
+  duplicate orders). Mitigations, not built: warm-up traffic before readiness, or a larger first-call budget.
+  Load tests run a warm-up stage first. Open observation: 8 rider requests through the gateway recorded no status code
+  (client gave up) before 00:21 UTC that day, none since; data was reset with lgtm, so the cause isn't proven.
+
+### B33 — Orders cancelled right after an order-service restart (observation, chaos C5 follow-up)
+- Orders placed 2s after order-service restarted were cancelled `STOCK_TIMEOUT` 10s later; `StockReserved` arrived
+  after ~30s ("Late StockReserved … sending ReleaseStock"). The restarted instance got its reply partitions ~30s
+  after start (group rebalance after the previous instance left), while its timeout scanner was already running.
+- Consistency held: the late reservation was released, nothing charged. But every deploy can cancel in-flight orders.
+  Options to evaluate in C5: KIP-848 consumer protocol (`group.protocol=consumer`, faster rebalances), static
+  membership (`group.instance.id`), or pausing the timeout scanner until partitions are assigned.
 
 ## Known limitations (deliberate, tracked)
 - A rider who declined or let an offer expire is never re-offered that order; if every nearby rider passes, the order waits for new riders until the 10-minute search deadline, then fails and is cancelled.

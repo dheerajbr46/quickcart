@@ -110,6 +110,10 @@ services:
   lgtm:
     image: grafana/otel-lgtm:0.42.0
     ports: ["3000:3000", "4317:4317", "4318:4318"]
+    volumes:
+      # QuickCart dashboard (infra/grafana/quickcart.json), provisioned next to the image's own RED/JVM dashboards.
+      - ./grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/quickcart.yaml:ro
+      - ./grafana:/otel-lgtm/quickcart-dashboards:ro
     healthcheck:
       test: ["CMD", "/otel-lgtm/docker/healthcheck.sh"]
       interval: 10s

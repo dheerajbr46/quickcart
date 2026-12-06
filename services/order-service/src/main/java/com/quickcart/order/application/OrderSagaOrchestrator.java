@@ -15,6 +15,7 @@ import com.quickcart.contracts.EnvelopeFactory;
 import com.quickcart.contracts.EventEnvelope;
 import com.quickcart.messaging.outbox.IdempotentHandler;
 import com.quickcart.order.domain.Order;
+import com.quickcart.order.domain.OrderStatus;
 import com.quickcart.order.domain.ReplyOutcome;
 import com.quickcart.order.domain.SagaStep;
 import com.quickcart.order.domain.Transition;
@@ -126,6 +127,10 @@ public class OrderSagaOrchestrator {
         if (transition.statusChanged()) {
             log.info("Order {} {} -> {} ({})", order.id(), transition.from(), transition.to(), transition.reason());
             meters.counter("quickcart.orders.status", "status", transition.to().name()).increment();
+            if (transition.to() == OrderStatus.CONFIRMED) {
+                // The customer-facing latency: stock held and payment authorized (the load tests' SLO).
+                meters.timer("quickcart.saga.time_to_confirmed").record(Duration.between(createdAt, now));
+            }
             if (transition.to().isTerminal()) {
                 meters.timer("quickcart.saga.duration", "outcome", transition.to().name())
                         .record(Duration.between(createdAt, now));

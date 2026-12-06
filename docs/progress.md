@@ -38,8 +38,8 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [x] 3.5 reconciliation — 2026-12-05: nightly + `POST /admin/reconciliation`, four outcomes with midnight tolerance, stored report, gauge (ADR-0014); `ReconciliationTest` 7, `ReconciliationIT` 4, 5 mutants killed; live run matched a fresh order.
 
 ## Phase 4 — Prove it
-- [ ] 4.1 tracing
-- [ ] 4.2 metrics + dashboard
+- [x] 4.1 tracing — 2026-12-05: OTel agent 2.34.0 via `make otel-agent` + run-apps; one trace across 7 services through the outbox (`docs/images/trace-order.png`); logs in Loki with trace ids.
+- [x] 4.2 metrics + dashboard — 2026-12-05: Micrometer OTLP export (needs `spring-boot-opentelemetry` in Boot 4), histograms, `saga.time_to_confirmed`; `infra/grafana/quickcart.json` 29 panels, all queries checked live (`docs/images/dashboard.png`). Found B32, B33.
 - [ ] 4.3 images + apps profile
 - [ ] 4.4 load tests + results.md
 - [ ] 4.5 chaos C1–C6

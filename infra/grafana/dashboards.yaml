@@ -1,0 +1,9 @@
+# Mounted into the lgtm container's Grafana provisioning (infra/docker-compose.yml).
+apiVersion: 1
+providers:
+  - name: QuickCart
+    type: file
+    disableDeletion: true
+    allowUiUpdates: true          # edit in the UI, then export to infra/grafana/quickcart.json
+    options:
+      path: /otel-lgtm/quickcart-dashboards
