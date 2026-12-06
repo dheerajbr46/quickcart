@@ -71,6 +71,20 @@ class TrackingIT {
     }
 
     @Test
+    void theStreamEndsWhenTheTokenExpires_soTheClientReconnectsWithAFreshOne() throws Exception {
+        UUID order = placed();
+        long opened = System.nanoTime();
+        try (SseClient sse = SseClient.open(port, "/orders/" + order + "/track",
+                TestTokens.customerExpiringIn(CUSTOMER, Duration.ofSeconds(3)))) {
+            assertThat(sse.status).isEqualTo(200);
+            assertThat(sse.next().name()).isEqualTo("snapshot");
+
+            assertThat(sse.next()).isEqualTo(SseClient.END);   // closed by the server, the order is not finished
+        }
+        assertThat(Duration.ofNanos(System.nanoTime() - opened)).isBetween(Duration.ofSeconds(1), Duration.ofSeconds(8));
+    }
+
+    @Test
     void snapshotThenLiveUpdates_statusesInOrder_andTheStreamEndsOnDelivery() throws Exception {
         UUID order = placed();
         UUID rider = UUID.randomUUID();

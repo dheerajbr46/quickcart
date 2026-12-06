@@ -1,6 +1,9 @@
 package com.quickcart.tracking.api;
 
 import java.io.IOException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -30,11 +33,13 @@ class TrackController {
     private final TrackStore store;
     private final SseHub hub;
     private final TrackingProperties properties;
+    private final Clock clock;
 
-    TrackController(TrackStore store, SseHub hub, TrackingProperties properties) {
+    TrackController(TrackStore store, SseHub hub, TrackingProperties properties, Clock clock) {
         this.store = store;
         this.hub = hub;
         this.properties = properties;
+        this.clock = clock;
     }
 
     /**
@@ -46,7 +51,8 @@ class TrackController {
     SseEmitter track(@PathVariable UUID orderId, @AuthenticationPrincipal Jwt caller, Authentication auth)
             throws IOException {
         visible(orderId, caller, auth);
-        SseEmitter emitter = hub.open(orderId, properties.streamTimeout().toMillis());
+        SseEmitter emitter = hub.open(orderId,
+                streamTimeoutMillis(properties.streamTimeout(), caller.getExpiresAt(), clock.instant()));
         TrackView view = visible(orderId, caller, auth);
         emitter.send(SseEmitter.event().name("snapshot").data(snapshot(view)));
         if (view.terminal()) {
@@ -58,6 +64,19 @@ class TrackController {
     @GetMapping("/config.json")
     TrackingProperties.Page pageConfig() {
         return properties.page();
+    }
+
+    /**
+     * The token was checked once, when the stream opened. Closing the stream when the token expires makes the client
+     * reconnect with a fresh one, so a stream never outlives its authorization (a revoked session ends within one
+     * access-token lifetime). At least a second, so a token about to expire cannot cause a reconnect storm.
+     */
+    static long streamTimeoutMillis(Duration max, Instant tokenExpiresAt, Instant now) {
+        if (tokenExpiresAt == null) {
+            return max.toMillis();
+        }
+        long untilExpiry = Duration.between(now, tokenExpiresAt).toMillis();
+        return Math.max(1_000, Math.min(max.toMillis(), untilExpiry));
     }
 
     /** Unknown order or someone else's: the same 404, so order ids cannot be probed. */

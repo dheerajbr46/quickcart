@@ -1,6 +1,8 @@
 // QuickCart demo tracking page. No framework: Keycloak login (authorization code + PKCE, public client
 // quickcart-web), the API through the gateway, and the SSE stream read with fetch() so the token travels in the
 // Authorization header instead of the URL (ADR-0012).
+// Tokens live only in memory (never sessionStorage/localStorage, where any injected script could read them). A reload
+// signs in again silently with prompt=none against the Keycloak session; refresh tokens rotate (one use each).
 'use strict';
 
 const $ = (id) => document.getElementById(id);
@@ -17,13 +19,15 @@ const randomString = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
 const endpoint = (path) => `${config.keycloakUrl}/protocol/openid-connect/${path}`;
 const redirectUri = () => location.origin + '/';
 
-async function login() {
+/** @param silent prompt=none: Keycloak answers at once, with a code if its session is alive, else error=login_required. */
+async function login(silent = false) {
   const verifier = randomString(), state = randomString();
-  sessionStorage.setItem('pkce', JSON.stringify({ verifier, state }));
+  const order = new URLSearchParams(location.search).get('order');   // kept across the redirect
+  sessionStorage.setItem('pkce', JSON.stringify({ verifier, state, silent, order }));   // one-time values, not tokens
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   location.assign(endpoint('auth') + '?' + new URLSearchParams({
     client_id: config.clientId, redirect_uri: redirectUri(), response_type: 'code', scope: 'openid',
-    code_challenge: challenge, code_challenge_method: 'S256', state }));
+    code_challenge: challenge, code_challenge_method: 'S256', state, ...(silent === true ? { prompt: 'none' } : {}) }));
 }
 
 async function tokenRequest(params) {
@@ -32,20 +36,39 @@ async function tokenRequest(params) {
   const t = await response.json();
   auth = { access: t.access_token, refresh: t.refresh_token, expiresAt: Date.now() + t.expires_in * 1000,
            claims: JSON.parse(atob(t.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) };
-  sessionStorage.setItem('auth', JSON.stringify(auth));   // demo only; a production SPA keeps tokens in memory
+  sessionStorage.setItem('signedIn', '1');   // only a hint that a silent sign-in is worth trying after a reload
 }
 
+/** @return true if this page load is the redirect back from Keycloak. */
 async function finishLogin() {
   const params = new URLSearchParams(location.search);
-  if (!params.has('code')) return;
+  if (!params.has('code') && !params.has('error')) return false;
   const pkce = JSON.parse(sessionStorage.getItem('pkce') || '{}');
-  history.replaceState(null, '', location.pathname);
+  sessionStorage.removeItem('pkce');
+  history.replaceState(null, '', location.pathname + (pkce.order ? '?order=' + encodeURIComponent(pkce.order) : ''));
   if (params.get('state') !== pkce.state) throw new Error('Login state mismatch; try again');
+  if (params.has('error')) {               // silent sign-in found no Keycloak session: show the login button
+    sessionStorage.removeItem('signedIn');
+    if (pkce.silent) return true;
+    throw new Error('Login failed: ' + params.get('error'));
+  }
   await tokenRequest({ grant_type: 'authorization_code', code: params.get('code'), redirect_uri: redirectUri(), code_verifier: pkce.verifier });
+  return true;
 }
 
+let refreshing = null;
+/**
+ * A valid access token, refreshed 30 s before it expires. One refresh at a time: refresh tokens rotate, so a second,
+ * parallel refresh with the same (now used) token would be refused and sign the user out. If the refresh fails (the
+ * Keycloak session ended or was revoked), the user signs in again.
+ */
 async function accessToken() {
-  if (auth && Date.now() > auth.expiresAt - 30_000) await tokenRequest({ grant_type: 'refresh_token', refresh_token: auth.refresh });
+  if (auth && Date.now() > auth.expiresAt - 30_000) {
+    refreshing ||= tokenRequest({ grant_type: 'refresh_token', refresh_token: auth.refresh })
+      .catch((e) => { auth = null; sessionStorage.removeItem('signedIn'); login(); throw e; })
+      .finally(() => { refreshing = null; });
+    await refreshing;
+  }
   return auth.access;
 }
 
@@ -197,13 +220,13 @@ const showError = (e) => { $('error').textContent = e ? String(e.message || e) :
   map = L.map('map').setView([17.4401, 78.3489], 14);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(map);
   config = await (await fetch('/config.json')).json();
-  $('login').onclick = login;
+  $('login').onclick = () => login();
   $('logout').onclick = logout;
   $('place').onclick = placeDemoOrder;
   $('track-form').onsubmit = (e) => { e.preventDefault(); const id = $('order-id').value.trim(); if (id) track(id).catch(showError); };
   try {
-    await finishLogin();
-    auth ||= JSON.parse(sessionStorage.getItem('auth') || 'null');
+    const returned = await finishLogin();
+    if (!auth && !returned && sessionStorage.getItem('signedIn')) { await login(true); return; }   // reload
     if (!auth) { $('login').hidden = false; return; }
     $('user').textContent = auth.claims.preferred_username;
     $('logout').hidden = false;

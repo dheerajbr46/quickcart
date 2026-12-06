@@ -58,6 +58,11 @@ public final class TestTokens {
         return sign(KEY, subject, ISSUER, AUDIENCE, Instant.now().plus(Duration.ofMinutes(5)), roles);
     }
 
+    /** A customer bearer token valid for {@code ttl} only (tests of what happens when a token expires). */
+    public static String customerExpiringIn(String customerId, Duration ttl) {
+        return "Bearer " + sign(KEY, customerId, ISSUER, AUDIENCE, Instant.now().plus(ttl), "customer");
+    }
+
     public static String expired(String subject, String... roles) {
         return sign(KEY, subject, ISSUER, AUDIENCE, Instant.now().minus(Duration.ofMinutes(5)), roles);
     }

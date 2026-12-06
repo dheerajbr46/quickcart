@@ -56,6 +56,10 @@ realm = {
     "enabled": True,
     "sslRequired": "none",                 # local only: host requests reach Keycloak through Docker's NAT, not as localhost
     "accessTokenLifespan": 900,            # 15 min: long enough for a load test, short enough to matter
+    # Refresh tokens rotate: each one works once, the response carries the next. A stolen one that is used after
+    # the client used it (or vice versa) is refused. The tracking page refreshes one call at a time for this.
+    "revokeRefreshToken": True,
+    "refreshTokenMaxReuse": 0,
     "registrationAllowed": False,
     "roles": {"realm": [{"name": r, "description": d} for r, d in [
         ("customer", "Places and tracks own orders"),

@@ -18,6 +18,8 @@ Live order tracking for customers (SSE), notifications (log-based), and a tiny d
   Heartbeat comment every 15s. Auth: owner of the order (or ops). The demo page sends the token in the
   `Authorization` header via `fetch()`; `?access_token=` for EventSource exists behind
   `quickcart.security.allow-query-token`, off by default (ADR-0012).
+  A stream ends when the token that opened it expires (the page reconnects with a fresh one); the page keeps tokens
+  in memory only and refresh tokens rotate (ADR-0021).
 - `GET /` → static `index.html` (Leaflet + OpenStreetMap tiles) showing store, drop-off, moving rider marker, status timeline.
 
 ## Notifications
