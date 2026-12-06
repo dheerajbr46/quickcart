@@ -43,7 +43,7 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [x] 4.3 images + apps profile — 2026-12-05: Buildpacks images + health-checker buildpack, `make images` / `make up-all` / `make down-all`, issuer vs in-network JWKS via `KC_HOSTNAME`; 14 containers healthy, smoke both paths. Found B34, B35.
 - [x] 4.4 load tests + results.md — 2026-12-05: flash sale (retrying buyers, DB verdict) and steady state; zero
   oversell in every run; ~10 orders/s sustainable on this laptop (docs/results.md). Found and fixed B36–B40.
-- [ ] 4.5 chaos C1–C6
+- [x] 4.5 chaos C1–C6 — 2026-12-05: `load-tests/chaos/run.sh` (load, fault, settle, check-invariants); all six pass, no invariant broken; C5 shows session-timeout gap → `STOCK_TIMEOUT` cancellations (docs/results.md). Recordings in `docs/demo/` (browser happy path video + screenshots, API negative scenarios, chaos transcripts).
 
 ## Phase 5 — Kubernetes (optional)
 - [ ] 5.1 Helm + kind
