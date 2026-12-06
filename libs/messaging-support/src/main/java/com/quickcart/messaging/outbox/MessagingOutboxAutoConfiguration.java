@@ -39,8 +39,11 @@ public class MessagingOutboxAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    OutboxWriter outboxWriter(DataSource dataSource, EnvelopeFactory envelopeFactory, MessagingProperties properties) {
-        return new OutboxWriter(new JdbcTemplate(dataSource), envelopeFactory, properties.outbox().buckets());
+    OutboxWriter outboxWriter(DataSource dataSource, EnvelopeFactory envelopeFactory, MessagingProperties properties,
+            ObjectProvider<OutboxScheduler> scheduler) {
+        OutboxScheduler relayScheduler = properties.relay().wakeOnCommit() ? scheduler.getIfAvailable() : null;
+        return new OutboxWriter(new JdbcTemplate(dataSource), envelopeFactory, properties.outbox().buckets(),
+                relayScheduler == null ? bucket -> { } : relayScheduler::wakeUp);
     }
 
     @Bean

@@ -1,5 +1,7 @@
 package com.quickcart.messaging.outbox;
 
+import static org.mockito.Mockito.times;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
@@ -68,10 +70,35 @@ class OutboxSchedulerTest {
         Mockito.verify(maintenance, Mockito.never()).deletePublishedOlderThan(any());
     }
 
+    @Test
+    void wakeUp_drainsJustThatBucket_untilItIsEmpty() {
+        when(relay.publishPending()).thenReturn(0);
+        when(relay.publishBucket(5)).thenReturn(200, 3, 0);
+        OutboxScheduler scheduler = new OutboxScheduler(relay, maintenance, properties(false));
+
+        scheduler.start();
+        try {
+            scheduler.wakeUp(5);
+            await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> verify(relay, times(3)).publishBucket(5));
+        } finally {
+            scheduler.stop();
+        }
+        Mockito.verify(relay, Mockito.never()).publishBucket(Mockito.intThat(bucket -> bucket != 5));
+    }
+
+    @Test
+    void wakeUp_whenStopped_isIgnored() {
+        OutboxScheduler scheduler = new OutboxScheduler(relay, maintenance, properties(false));
+
+        scheduler.wakeUp(1);
+
+        Mockito.verifyNoInteractions(relay);
+    }
+
     private static MessagingProperties properties(boolean cleanup) {
         return new MessagingProperties(
                 new MessagingProperties.Outbox(8),
-                new MessagingProperties.Relay(true, Duration.ofMillis(20), 200, Duration.ofSeconds(10), 1),
+                new MessagingProperties.Relay(true, Duration.ofMillis(20), 200, Duration.ofSeconds(10), 1, true),
                 new MessagingProperties.Cleanup(cleanup, Duration.ofMillis(50), Duration.ofDays(3), Duration.ofDays(14), 10_000));
     }
 }

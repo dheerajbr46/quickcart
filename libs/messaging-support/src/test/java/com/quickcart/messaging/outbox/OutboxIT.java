@@ -1,5 +1,13 @@
 package com.quickcart.messaging.outbox;
 
+import static org.awaitility.Awaitility.await;
+
+import com.quickcart.messaging.MessagingProperties;
+
+import com.quickcart.contracts.EnvelopeFactory;
+
+import java.util.concurrent.CopyOnWriteArrayList;
+
 import static com.quickcart.messaging.TestInfrastructure.TRACE_TOPIC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -54,6 +62,10 @@ class OutboxIT {
     DataSource dataSource;
     @Autowired
     KafkaContainer kafka;
+    @Autowired
+    EnvelopeFactory envelopes;
+    @Autowired
+    MessagingProperties properties;
 
     JdbcTemplate jdbc;
     TransactionTemplate tx;
@@ -128,6 +140,48 @@ class OutboxIT {
         assertThat(header(record, "eventType")).isEqualTo("ReleaseStock");
         assertThat(jdbc.queryForObject("select published_at is not null from outbox where id = ?", Boolean.class,
                 envelope.eventId())).isTrue();
+    }
+
+    @Test
+    void append_tellsTheBucketAfterCommit_andNothingOnRollback() {
+        List<Integer> told = new CopyOnWriteArrayList<>();
+        OutboxWriter notifying = new OutboxWriter(jdbc, envelopes, 8, told::add);
+        UUID committed = UUID.randomUUID();
+        UUID rolledBack = UUID.randomUUID();
+
+        tx.executeWithoutResult(status -> {
+            notifying.append(TRACE_TOPIC, committed.toString(), new ReleaseStock(committed, "x"), committed, null);
+            assertThat(told).as("not before the commit").isEmpty();
+        });
+        tx.executeWithoutResult(status -> {
+            notifying.append(TRACE_TOPIC, rolledBack.toString(), new ReleaseStock(rolledBack, "x"), rolledBack, null);
+            status.setRollbackOnly();
+        });
+
+        assertThat(told).containsExactly(OutboxWriter.bucketOf(committed.toString(), 8));
+    }
+
+    @Test
+    void wakeOnCommit_publishesWithoutWaitingForThePoll() {
+        // Interval of an hour: after the scheduler's first pass, only a wake-up can publish the row in time.
+        MessagingProperties hourly = new MessagingProperties(properties.outbox(),
+                new MessagingProperties.Relay(true, Duration.ofHours(1), 200, Duration.ofSeconds(10), 1, true),
+                properties.cleanup());
+        OutboxScheduler scheduler = new OutboxScheduler(relay, maintenance, hourly);
+        OutboxWriter waking = new OutboxWriter(jdbc, envelopes, 8, scheduler::wakeUp);
+        UUID order = UUID.randomUUID();
+        scheduler.start();
+        try {
+            await().atMost(Duration.ofSeconds(10)).until(() -> jdbc.queryForObject(
+                    "select count(*) from outbox where published_at is null", Integer.class) == 0);
+            EventEnvelope envelope = tx.execute(status ->
+                    waking.append(TRACE_TOPIC, order.toString(), new ReleaseStock(order, "x"), order, null));
+
+            await().atMost(Duration.ofSeconds(3)).until(() -> jdbc.queryForObject(
+                    "select published_at is not null from outbox where id = ?", Boolean.class, envelope.eventId()));
+        } finally {
+            scheduler.stop();
+        }
     }
 
     @Test

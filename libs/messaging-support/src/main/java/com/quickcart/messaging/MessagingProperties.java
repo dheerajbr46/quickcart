@@ -30,13 +30,16 @@ public record MessagingProperties(
      * @param batchSize   rows taken from one bucket per transaction
      * @param sendTimeout how long to wait for the broker to acknowledge one record
      * @param threads     relay worker threads per instance
+     * @param wakeOnCommit also run a pass for a bucket as soon as a transaction that wrote to it commits
+     *                     (ADR-0019); the interval then only bounds the delay when a wake-up is missed
      */
     public record Relay(
             @DefaultValue("true") boolean enabled,
             @DefaultValue("100ms") Duration interval,
             @DefaultValue("200") int batchSize,
             @DefaultValue("10s") Duration sendTimeout,
-            @DefaultValue("2") int threads) {
+            @DefaultValue("2") int threads,
+            @DefaultValue("true") boolean wakeOnCommit) {
 
         public Relay {
             if (batchSize < 1 || threads < 1) {

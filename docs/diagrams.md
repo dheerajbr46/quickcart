@@ -181,7 +181,7 @@ flowchart LR
 atomic conditional UPDATE for stock (0004) · JSON envelope (0005) · authorize at confirm, capture at pickup (0006) ·
 DB per service (0001) · dead-letter admin (0011) · JWT at edge and in services (0012) · SSE over WebSockets (0013) ·
 reconciliation semantics (0014) · idempotent rider actions (0015) · assignment as saga pivot (0016) · step timeouts >
-Kafka failover (0017) · time-based breaker window (0018).
+Kafka failover (0017) · time-based breaker window (0018) · wake relay on commit (0019) · 10 % trace sampling (0020).
 
 ---
 
@@ -262,7 +262,7 @@ sequenceDiagram
   BL->>DB1: state change (e.g. UPDATE orders)
   BL->>DB1: INSERT outbox (topic, key=orderId, bucket=hash(key)%N,<br/>payload envelope, headers incl. traceparent)
   BL->>DB1: COMMIT (both or neither)
-  loop every 100 ms (batch 200)
+  loop on commit (ADR-0019) + every 100 ms (batch 200)
     RL->>DB1: pg_try_advisory_xact_lock(bucket) — one relay per bucket (8 buckets)
     RL->>DB1: SELECT unpublished rows of the bucket ORDER BY seq
     RL->>K: send(key=orderId) acks=all, idempotent producer

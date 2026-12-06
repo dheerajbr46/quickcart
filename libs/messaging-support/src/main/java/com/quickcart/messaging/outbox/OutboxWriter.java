@@ -2,9 +2,11 @@ package com.quickcart.messaging.outbox;
 
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.IntConsumer;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.quickcart.contracts.EnvelopeFactory;
@@ -25,11 +27,21 @@ public class OutboxWriter {
     private final JdbcTemplate jdbc;
     private final EnvelopeFactory envelopes;
     private final int buckets;
+    private final IntConsumer onCommit;
 
     public OutboxWriter(JdbcTemplate jdbc, EnvelopeFactory envelopes, int buckets) {
+        this(jdbc, envelopes, buckets, bucket -> { });
+    }
+
+    /**
+     * @param onCommit told the bucket of every row after the transaction that wrote it commits (never on
+     *                 rollback), so the relay can publish it at once instead of at its next poll (ADR-0019)
+     */
+    public OutboxWriter(JdbcTemplate jdbc, EnvelopeFactory envelopes, int buckets, IntConsumer onCommit) {
         this.jdbc = jdbc;
         this.envelopes = envelopes;
         this.buckets = buckets;
+        this.onCommit = onCommit;
     }
 
     /**
@@ -46,14 +58,23 @@ public class OutboxWriter {
         }
         EventEnvelope envelope = envelopes.wrap(payload, key, correlationId, causationId);
         Map<String, String> trace = TracePropagation.capture();
+        int bucket = bucketOf(key, buckets);
         jdbc.update(INSERT,
                 envelope.eventId(),
                 topic,
                 key,
-                bucketOf(key, buckets),
+                bucket,
                 envelope.eventType(),
                 MessagingJson.MAPPER.writeValueAsString(envelope),
                 trace.isEmpty() ? null : MessagingJson.MAPPER.writeValueAsString(trace));
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    onCommit.accept(bucket);
+                }
+            });
+        }
         return envelope;
     }
 

@@ -26,7 +26,8 @@ create index outbox_unpublished on outbox(bucket, seq) where published_at is nul
 ```
 - `OutboxWriter.append(topic, key, payload, correlationId, causationId)` returns the envelope. Requires an
   active transaction (same contract as `propagation = MANDATORY`, checked explicitly so no proxy is needed).
-- `OutboxRelay` (ADR-0007), every 100ms on its own threads (no `@EnableScheduling` needed). For each bucket,
+- `OutboxRelay` (ADR-0007), every 100ms on its own threads (no `@EnableScheduling` needed), and for one bucket as
+  soon as a transaction that wrote to it commits (`OutboxScheduler.wakeUp`, ADR-0019; polling is the fallback). For each bucket,
   in one DB tx: `pg_try_advisory_xact_lock(ns, bucket)` (skip the bucket if another relay holds it) →
   `select ... where published_at is null and bucket = ? order by seq limit 200` → send each sequentially with
   `send(...).get(timeout)`, stop at the first failure → `update outbox set published_at = now() where id = any(:ids)`.
