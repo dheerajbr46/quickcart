@@ -25,12 +25,14 @@ Record in `docs/results.md`: machine specs, numbers, Grafana screenshots. Be hon
 ## Chaos scenarios (scripts in `load-tests/chaos/`, record each as a short screen video)
 | # | Scenario | How | Expected |
 |---|---|---|---|
+Runner: `load-tests/chaos/run.sh C1..C6|all` (3 orders/s for 60 s, fault, settle, `check-invariants`); results in `docs/results.md`, transcripts in `docs/demo/`.
+
 | C1 | Kill payment-service during steady load | `docker kill` for 60s, restart | Orders wait, then saga timeouts cancel (void + release) OR complete after restart; zero stuck orders after 5 min |
 | C2 | PSP slow / failing | `POST mock-psp/admin/chaos {timeoutRate:0.3}` | Circuit breaker opens, AUTH_UNKNOWN resolved by poller, no double charge |
 | C3 | Duplicate webhooks + Kafka redelivery | `duplicateWebhookRate: 0.5`; restart a consumer mid-batch | No duplicate ledger entries; ledger balanced |
-| C4 | Network latency to Postgres | toxiproxy 300ms latency on inventory DB | Throughput drops, no oversell, no errors beyond timeouts |
+| C4 | Postgres stalls | `docker pause` Postgres 3 × 8 s under load (as run; toxiproxy is not in the stack — a pause is the harsher case: every service's DB stops at once) | Throughput drops, no oversell, no errors beyond timeouts |
 | C5 | Kill order-service with 2 instances running | kill one | Other instance takes over partitions + timeout scanning |
-| C6 | Recon | `dropSettlementRate: 0.02` | Recon report flags missing_in_psp entries |
+| C6 | Recon | `dropSettlementRate: 0.5` (as run; 0.02 of a few hundred captures can drop none) | Recon report flags missing_in_psp entries |
 
 Invariant checker `load-tests/check-invariants.sql` (run after every scenario):
 - no order in non-terminal state older than its max deadline

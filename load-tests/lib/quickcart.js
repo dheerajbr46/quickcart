@@ -20,6 +20,11 @@ export function login(usernames, batch = 50) {
       params: { tags: { name: 'keycloak-token' }, timeout: '30s' },
     }));
     http.batch(reqs).forEach((r, j) => {
+      // A reset connection (status 0) is retried a few times: Keycloak drops some while the box is busy.
+      for (let attempt = 1; r.status === 0 && attempt <= 3; attempt++) {
+        sleep(attempt);
+        r = http.request(reqs[j].method, reqs[j].url, reqs[j].body, reqs[j].params);
+      }
       if (r.status !== 200) throw new Error(`login ${usernames[i + j]} -> ${r.status} ${r.body}`);
       tokens.push(r.json('access_token'));
     });
