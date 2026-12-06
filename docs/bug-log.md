@@ -50,6 +50,8 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 | B38 | 4.4 | infra | Load test: the VM's OOM killer took Kafka; recreating it lost every topic, offset and unconsumed event | Kafka log on a volume, `restart: unless-stopped` on infra; memory budget documented |
 | B39 | 4.4 | order + dispatch | Two orders delivered but their payment voided and stock released (`check-invariants`) | Cancel the assignment first; dispatch refuses a cancel after pickup and re-announces; saga pivots forward (ADR-0016) |
 | B40 | 4.4 | gateway | Under load some calls got 500 `INTERNAL_ERROR`: `AbortedException: Connection has been closed BEFORE send operation` | Pool retires idle connections (10s) before Tomcat closes them; a closed connection is 502 `UPSTREAM_CONNECTION_CLOSED` + Retry-After (never sent, safe to retry); `ProblemErrorHandlerTest` |
+| B41 | 4.5 | order saga + Kafka | Chaos C5: killing one of two order-service instances cancelled 57 orders `STOCK_TIMEOUT` although inventory had reserved (C3: 9 `PAYMENT_TIMEOUT` after a payment restart) | Crashed consumer's partitions idle for the 45s default session timeout > 10s stock timeout. Session timeout 10s / heartbeat 3s in the shared consumer defaults; stock timeout 20s (ADR-0017); `MessagingAutoConfigurationTest`; C5 re-run |
+| B42 | 4.5 | tracking | `./mvnw verify`: "Surefire is going to kill self fork JVM … 30 seconds after System.exit(0)" in tracking-service; in production every shutdown would hang 30s | Graceful shutdown waited for open SSE streams, which never end on their own. `SseHub` is a `SmartLifecycle` stopping before the graceful-shutdown phase and ends every stream; clients reconnect with backoff; `SseHubTest` |
 
 ## Details
 
@@ -346,7 +348,7 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 - A rider who declined or let an offer expire is never re-offered that order; if every nearby rider passes, the order waits for new riders until the 10-minute search deadline, then fails and is cancelled.
 - A payment the PSP keeps answering `PENDING` stays pending (visible in `quickcart.payment.resolver` metrics, not escalated).
 - If the rider simulator restarts while dispatch holds one of its riders OFFERED/ASSIGNED, that rider gets 409 on `online` and waits.
-- Kafka has no persistent volume locally: `make down` discards messages.
+- Kafka keeps its log on the `kafkadata` volume (B38): `make down` keeps messages, `make reset` (down -v) discards them.
 - mock-psp keeps authorizations in memory: after it restarts, reconciliation of that day reports the earlier
   captures as MISSING_IN_PSP (true from the mock's point of view; a real PSP does not forget).
 - The outbox relay sends sequentially (one broker round trip per row); pipelining is the upgrade if load tests need it.

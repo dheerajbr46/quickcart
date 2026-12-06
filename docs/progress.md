@@ -42,8 +42,8 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [x] 4.2 metrics + dashboard — 2026-12-05: Micrometer OTLP export (needs `spring-boot-opentelemetry` in Boot 4), histograms, `saga.time_to_confirmed`; `infra/grafana/quickcart.json` 29 panels, all queries checked live (`docs/images/dashboard.png`). Found B32, B33.
 - [x] 4.3 images + apps profile — 2026-12-05: Buildpacks images + health-checker buildpack, `make images` / `make up-all` / `make down-all`, issuer vs in-network JWKS via `KC_HOSTNAME`; 14 containers healthy, smoke both paths. Found B34, B35.
 - [x] 4.4 load tests + results.md — 2026-12-05: flash sale (retrying buyers, DB verdict) and steady state; zero
-  oversell in every run; ~10 orders/s sustainable on this laptop (docs/results.md). Found and fixed B36–B40.
-- [x] 4.5 chaos C1–C6 — 2026-12-05: `load-tests/chaos/run.sh` (load, fault, settle, check-invariants); all six pass, no invariant broken; C5 shows session-timeout gap → `STOCK_TIMEOUT` cancellations (docs/results.md). Recordings in `docs/demo/` (browser happy path video + screenshots, API negative scenarios, chaos transcripts).
+  oversell in every run; ~20 orders/s sustainable on this laptop after the breaker fix (docs/results.md). Found and fixed B36–B40.
+- [x] 4.5 chaos C1–C6 — 2026-12-05: `load-tests/chaos/run.sh` (load, fault, settle, check-invariants); all six pass, no invariant broken; C5's session-timeout gap fixed (B41, ADR-0017: 181/181 delivered on re-run); B42 SSE shutdown fixed. Recordings in `docs/demo/` (browser happy path video + screenshots, API negative scenarios, chaos transcripts).
 
 ## Phase 5 — Kubernetes (optional)
 - [ ] 5.1 Helm + kind

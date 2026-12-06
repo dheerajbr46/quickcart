@@ -1,16 +1,17 @@
-=== C5  2026-12-06T04:07:01Z  rate=3/s duration=60s
-[04:07:02] start a second order-service instance
-[04:08:31] kill order-service-1
-[04:09:47] restart order-service-1, remove instance 2
-[04:10:14] waiting: 94 orders non-terminal, 0 unpublished
-[04:11:24] waiting: 69 orders non-terminal, 0 unpublished
-[04:12:35] waiting: 46 orders non-terminal, 0 unpublished
-[04:13:44] waiting: 23 orders non-terminal, 0 unpublished
-[04:14:56] waiting: 1 orders non-terminal, 0 unpublished
-[04:15:08] settled after 250s
+=== C5  2026-12-06T04:43:55Z  rate=3/s duration=60s
+[04:43:56] start a second order-service instance
+[04:45:12] kill order-service-1
+[04:46:21] restart order-service-1, remove instance 2
+[04:46:40] waiting: 156 orders non-terminal, 0 unpublished
+[04:47:46] waiting: 129 orders non-terminal, 0 unpublished
+[04:48:54] waiting: 106 orders non-terminal, 0 unpublished
+[04:50:02] waiting: 84 orders non-terminal, 0 unpublished
+[04:51:09] waiting: 61 orders non-terminal, 0 unpublished
+[04:52:16] waiting: 38 orders non-terminal, 0 unpublished
+[04:53:23] waiting: 15 orders non-terminal, 0 unpublished
+[04:54:08] settled after 400s
 outcomes of this run's orders:
-  DELIVERED 120
-  STOCK_TIMEOUT 57
-  ledger debits=13518199 credits=13518199
+  DELIVERED 181
+  ledger debits=15796699 credits=15796699
 invariants: hold (only the known B27/B39 rows, if any)
 RESULT C5: PASS

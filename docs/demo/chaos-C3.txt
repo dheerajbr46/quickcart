@@ -1,15 +1,17 @@
-=== C3  2026-12-06T03:50:22Z  rate=3/s duration=60s
-[03:50:57] restart payment-service (consumer mid-batch)
+=== C3  2026-12-06T04:54:15Z  rate=3/s duration=60s
+[04:54:50] restart payment-service (consumer mid-batch)
   captures with more than one journal entry: 0
-[03:51:38] waiting: 165 orders non-terminal, 0 unpublished
-[03:52:48] waiting: 127 orders non-terminal, 0 unpublished
-[03:53:58] waiting: 94 orders non-terminal, 0 unpublished
-[03:55:08] waiting: 60 orders non-terminal, 0 unpublished
-[03:56:18] waiting: 24 orders non-terminal, 0 unpublished
-[03:57:15] settled after 290s
+[04:55:52] waiting: 165 orders non-terminal, 19 unpublished
+[04:57:10] waiting: 125 orders non-terminal, 0 unpublished
+[04:58:24] waiting: 98 orders non-terminal, 0 unpublished
+[04:59:33] waiting: 72 orders non-terminal, 0 unpublished
+[05:00:42] waiting: 48 orders non-terminal, 0 unpublished
+[05:01:53] waiting: 25 orders non-terminal, 0 unpublished
+[05:03:01] waiting: 4 orders non-terminal, 0 unpublished
+[05:03:23] settled after 380s
 outcomes of this run's orders:
-  DELIVERED 172
-  PAYMENT_TIMEOUT 9
-  ledger debits=11426699 credits=11426699
+  DELIVERED 165
+  PAYMENT_TIMEOUT 16
+  ledger debits=17643099 credits=17643099
 invariants: hold (only the known B27/B39 rows, if any)
 RESULT C3: PASS

@@ -27,8 +27,9 @@ Measured on a laptop (M1 Pro, everything in one 7.75 GiB Docker VM, 100 % tracin
 | Scenario | Result |
 |---|---|
 | Flash sale (2,000 buyers / 10 s, 100 units) | **100 sold, 0 oversold** (every run, incl. Kafka killed) |
-| Steady state | 10 orders/s with 100 % accepted; POST p95 2.0 s; placed → CONFIRMED p50 1.1 s |
-| Bugs found by load + chaos | B36–B40 (retry safety, bulkhead, broker persistence, saga pivot, stale connections) |
+| Steady state | 20 orders/s with 99.9 % accepted; POST p95 0.8 s; placed → CONFIRMED p50 1.4 s |
+| Chaos C1–C6 | No invariant broken; instance crash loses no orders after ADR-0017 |
+| Bugs found by load + chaos | B36–B42 (retry safety, bulkhead, broker persistence, saga pivot, stale connections, failover gap, SSE shutdown) |
 
 ## Run locally
 Requires Java 21 and Docker (≈8 GB for Docker to run everything). Copy `.env.example` to `.env` first.
