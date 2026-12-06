@@ -43,6 +43,8 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 | B31 | 3.5 (test) | tracking tests | `TwoInstancesIT` failed once in a full build: instance A got partitions 48s after start | wait for A's assignment before publishing; test session timeout 6s |
 | B32 | 4.2 | order ← inventory (cold start) | 3 of 4 concurrent orders right after a restart: 503 `INVENTORY_UNAVAILABLE`, cause not logged anywhere | cause now logged; measured: first `/prices` calls took 0.85–1.45s vs a 500ms client budget; warm-up before load tests; options documented |
 | B33 | 4.2 | saga after restart | orders placed just after an order-service restart were cancelled `STOCK_TIMEOUT` although inventory answered | not a consistency bug (late reply compensated); the restarted consumer got partitions ~30s later — investigated in chaos C5 |
+| B34 | 4.3 | mock-psp | Container crash-looped: `No implementation of the random number generator algorithm "L64X128MixRandom"` | `ThreadLocalRandom`-backed `RandomGenerator` (java.base only, thread-safe); `PspConfigRandomTest` |
+| B35 | 4.3 | build | `make images` ran every IT although it passed `-DskipTests`; one (`DeadLetterAdminIT`) failed under the load of 8 starting containers | `-DskipITs` too; the test now fails with the endpoint's answer instead of an NPE |
 
 ## Details
 
@@ -237,6 +239,11 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 - **Fix:** the test waits until A owns all 6 partitions of each topic before publishing, and test consumers use
   `session.timeout.ms=6000`. Production note: the same 45s stall happens when an instance is killed (not stopped)
   during a deploy — a reason to keep graceful shutdown and to consider a lower session timeout (Phase 4 chaos C-test).
+- **Follow-up (4.3):** a full build later failed `TrackingIT`'s throttle test (0 location pushes in 1.5s). Same class
+  of race — the test timed a burst without proving the `rider.locations` consumer was live — plus my own slip in the
+  fix above: 6s session with the default 3s heartbeat leaves one missed heartbeat before eviction (Kafka's guidance:
+  heartbeat ≤ 1/3 of the session). Now heartbeat 2s in tests, and the test first waits for a ping to land, then for
+  the throttle window to close, before the measured burst. 3/3 green; the throttle mutant still fails it.
 
 ### B32 — 503s after every restart, and no trace of why in the logs (found while building the dashboard)
 - **Symptom:** the new HTTP panel showed `POST /orders` 500/503 although every smoke run I had looked at passed —
@@ -260,6 +267,24 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 - Consistency held: the late reservation was released, nothing charged. But every deploy can cancel in-flight orders.
   Options to evaluate in C5: KIP-848 consumer protocol (`group.protocol=consumer`, faster rebalances), static
   membership (`group.instance.id`), or pausing the timeout scanner until partitions are assigned.
+
+### B34 — The PSP mock only worked on a full JDK (found by containerizing)
+- **Symptom:** in `make up-all`, mock-psp restarted forever; every other app was fine.
+- **Root cause:** `RandomGenerator.of("L64X128MixRandom")` — that algorithm is in the optional `jdk.random` module.
+  My JDK has it; the Paketo Liberica JRE (49 modules, checked with `--list-modules`) does not. Second, quieter
+  problem: that generator is not thread-safe, yet one bean was shared by all request threads.
+- **Fix:** a `RandomGenerator` lambda over `ThreadLocalRandom` (java.base; every other method derives from
+  `nextLong()`). `PspConfigRandomTest`: not a `jdk.random` class; bounded values from 8 threads stay in range.
+- **Lesson:** "works on my JDK" ≠ works on the runtime image; run the real artifact (the compose profile) early.
+
+### B35 — `-DskipTests` did not skip integration tests; a DLT test failed under load
+- `./mvnw -DskipTests install` printed "Tests are skipped" for surefire, then failsafe ran all ITs anyway (failsafe
+  3.6.1 in this build; `-DskipITs` does skip them). `run-apps.sh` never hit this because it stops at `package`.
+- During that accidental run, with 8 app containers starting on the same Docker VM, `DeadLetterAdminIT` failed once:
+  `GET /admin/dlt` returned 500 (`TimeoutException` reading the DLT) and the helper threw an NPE on the missing
+  `entries` field. It passed twice when rerun on an idle machine, and in every full build before.
+- Fix: `make images` passes `-DskipITs`; the helper now asserts the status and prints the response, so a recurrence
+  explains itself. Not "fixed" by retrying: a slow admin read is acceptable, a hidden one is not.
 
 ## Known limitations (deliberate, tracked)
 - A rider who declined or let an offer expire is never re-offered that order; if every nearby rider passes, the order waits for new riders until the 10-minute search deadline, then fails and is cancelled.

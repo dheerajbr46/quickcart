@@ -1,6 +1,6 @@
 COMPOSE = docker compose -f infra/docker-compose.yml --env-file .env
 
-.PHONY: up down logs topics reset verify apps apps-stop smoke check-isolation check-invariants test-invariants otel-agent
+.PHONY: up down logs topics reset verify apps apps-stop smoke check-isolation check-invariants test-invariants otel-agent images up-all down-all
 
 # Compose is run with --env-file .env, so every compose target needs the file to exist.
 .env:
@@ -63,4 +63,17 @@ otel/opentelemetry-javaagent.jar:
 	echo "$$(curl -fsSL $(OTEL_AGENT_URL).sha1)  otel/agent.download" | shasum -a 1 -c -
 	mv otel/agent.download otel/opentelemetry-javaagent.jar
 
-# Claude Code: add up-all (apps profile), otel-agent, k8s-up targets as phases require.
+# Buildpacks images quickcart/<app>:local for the compose apps profile (no Dockerfiles; ~1 min per app first time).
+APP_MODULES = services/gateway,services/order-service,services/inventory-service,services/payment-service,services/dispatch-service,services/tracking-service,tools/mock-psp,tools/rider-simulator
+images:
+	./mvnw -B -q -DskipTests -DskipITs install   # failsafe ignores -DskipTests here (bug-log B35)
+	./mvnw -B -q -DskipTests -pl $(APP_MODULES) spring-boot:build-image
+
+# Infra + every app in containers (needs `make images`; stop infra/run-apps.sh first, same ports).
+up-all: .env otel-agent
+	$(COMPOSE) --profile apps up -d --wait --wait-timeout 300
+
+down-all: .env
+	$(COMPOSE) --profile apps down
+
+# Claude Code: add k8s-up targets in Phase 5.

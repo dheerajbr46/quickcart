@@ -29,13 +29,27 @@ See [docs/01-architecture.md](docs/01-architecture.md) and the [ADRs](docs/adr).
 | Chaos C1–C6 | all invariants held — [details](docs/results.md) |
 
 ## Run locally
-Requires Java 21 and Docker.
+Requires Java 21 and Docker (≈8 GB for Docker to run everything). Copy `.env.example` to `.env` first.
 ```bash
-make up                 # Kafka, Postgres (host port 5442), Redis, Keycloak, Kafka UI, Grafana
+make up                 # infra: Kafka, Postgres (host 5442), Redis, Keycloak, Kafka UI, Grafana/Tempo/Loki
 ./mvnw -q verify        # unit + Testcontainers integration tests
-./mvnw -pl services/order-service spring-boot:run
+
+# Either: every app as a local JVM (fast rebuilds), with the OpenTelemetry agent if `make otel-agent` was run
+make otel-agent && make apps          # logs in .run/, `make apps-stop`
+# Or: every app in a container (Buildpacks images, no Dockerfiles)
+make images && make up-all            # `make down-all`
+
+make smoke              # one order end to end, through Keycloak + the gateway
 ```
-Kafka UI: http://localhost:8089 · Grafana: http://localhost:3000 · progress: [docs/progress.md](docs/progress.md)
+| | |
+|---|---|
+| Live tracking page (log in as `customer1`) | http://localhost:8085 |
+| API (gateway) | http://localhost:8080/api |
+| Grafana — dashboard "QuickCart", traces, logs | http://localhost:3000 |
+| Kafka UI | http://localhost:8089 |
+| Keycloak | http://localhost:8180 |
+
+Progress: [docs/progress.md](docs/progress.md) · every bug found and fixed: [docs/bug-log.md](docs/bug-log.md)
 
 ## Tech
 Java 21 · Spring Boot · Spring Cloud Gateway · Spring Kafka · Postgres · Flyway · Redis · Keycloak ·

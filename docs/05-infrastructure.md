@@ -52,6 +52,26 @@ Containers: `kafka` (KRaft, single node), `kafka-init` (creates topics), `kafka-
   `__name__`, and the breaker-state gauge has a 0/1 series per state). Screenshot: `docs/images/dashboard.png`.
 - Grafana: http://localhost:3000 (anonymous admin in the lgtm image — local only).
 
+### Implementation (task 4.3) — images and the `apps` profile
+- `make images`: `spring-boot:build-image` (Buildpacks) for the 8 apps → `quickcart/<app>:local` (≈0.5–0.6 GB each,
+  ARM64 here). Parent-pom config: builder default (Boot 4.2: `paketobuildpacks/ubuntu-resolute-builder`) + Paketo
+  **health-checker** buildpack 2.14.6 (`BP_HEALTH_CHECKER_ENABLED`) — the run image has no shell/curl/wget, so the
+  compose healthcheck runs `/workspace/health-check` against `THC_PORT` + `/actuator/health/readiness`.
+- `make up-all`: compose `--profile apps` (`up --wait`, so it returns when all 14 containers are healthy; ~1 min).
+  Shared settings via YAML anchors (`x-app`, `x-app-env`): `mem_limit 768m` (Paketo's memory calculator sizes heap
+  from it; `BPL_JVM_THREAD_COUNT=100`), Kafka `kafka:19092`, OTel agent mounted from `otel/` (`JAVA_TOOL_OPTIONS`),
+  OTLP to `lgtm:4318`. App configs are unchanged: compose overrides via relaxed binding (`SPRING_DATASOURCE_URL`,
+  `QUICKCART_ORDER_INVENTORY_BASEURL`, `QUICKCART_PSP_WEBHOOKURL`, …).
+- **Issuer vs. key URL:** browsers and k6 get tokens from `localhost:8180`, containers reach Keycloak as
+  `keycloak:8080`. Keycloak runs with `KC_HOSTNAME=http://localhost:8180` (+ `KC_HOSTNAME_BACKCHANNEL_DYNAMIC`), so
+  every token has `iss=http://localhost:8180/realms/quickcart` however it was obtained (the rider simulator gets its
+  tokens in-network). Services validate that issuer but download keys from `KEYCLOAK_JWKS_URI=http://keycloak:8080/…`
+  — `jwk-set-uri` set explicitly means no OIDC discovery call to the issuer URL (unreachable from a container).
+- Verified: all 14 containers healthy; smoke happy path DELIVERED (26s) and decline CANCELLED; traces from the
+  containers (`deployment.environment.name=compose`) span the same 7 services; apps use 300–470 MiB of 768.
+- Found on the way: mock-psp crash-looped in the container (`jdk.random` missing from the Paketo JRE, B34); Maven
+  failsafe ran ITs despite `-DskipTests` during `make images` (B35).
+
 ## Kubernetes (Phase 5, optional but strong for resume)
 - `kind` cluster, one Helm umbrella chart `infra/helm/quickcart` with a subchart per service
   (Deployment, Service, ConfigMap, HPA on CPU, PodDisruptionBudget, readiness/liveness probes).

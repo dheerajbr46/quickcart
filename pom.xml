@@ -101,6 +101,29 @@
     </dependencyManagement>
 
     <build>
+        <pluginManagement>
+            <plugins>
+                <!-- `make images`: Buildpacks (no Dockerfiles), one OCI image per app, tagged for the compose apps profile. -->
+                <plugin>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-maven-plugin</artifactId>
+                    <configuration>
+                        <image>
+                            <name>quickcart/${project.artifactId}:local</name>
+                            <!-- The builder's Java buildpacks plus Paketo's health checker (not in Boot 4.2's default builder),
+                                 which adds a `health-check` binary: the run image has no curl/wget/shell for a compose healthcheck. -->
+                            <buildpacks>
+                                <buildpack>urn:cnb:builder:paketo-buildpacks/java</buildpack>
+                                <buildpack>docker://docker.io/paketobuildpacks/health-checker:2.14.6</buildpack>
+                            </buildpacks>
+                            <env>
+                                <BP_HEALTH_CHECKER_ENABLED>true</BP_HEALTH_CHECKER_ENABLED>
+                            </env>
+                        </image>
+                    </configuration>
+                </plugin>
+            </plugins>
+        </pluginManagement>
         <plugins>
             <!-- Runs *IT integration tests during verify; *Test unit tests run via surefire. -->
             <plugin>

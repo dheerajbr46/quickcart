@@ -2,6 +2,41 @@
 # Image tags are pinned; upgrade deliberately. Every long-running container has a healthcheck.
 name: quickcart
 
+# Shared by every app in the `apps` profile (YAML anchors; compose ignores top-level x- keys).
+x-app-env: &app-env
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+  # Tokens carry iss=http://localhost:8180/... (KC_HOSTNAME below), the URL browsers use; keys are fetched in-network.
+  KEYCLOAK_ISSUER: http://localhost:8180/realms/quickcart
+  KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/quickcart/protocol/openid-connect/certs
+  JAVA_TOOL_OPTIONS: -javaagent:/otel/opentelemetry-javaagent.jar
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_METRIC_EXPORT_INTERVAL: "10000"
+  OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=compose
+  QUICKCART_OTLP_METRICS: "true"
+  BPL_JVM_THREAD_COUNT: "100"       # Paketo memory calculator: fewer thread stacks than its default 250
+  THC_PATH: /actuator/health/readiness
+
+x-app: &app
+  profiles: ["apps"]
+  restart: unless-stopped
+  mem_limit: 768m
+  volumes:
+    - ../otel/opentelemetry-javaagent.jar:/otel/opentelemetry-javaagent.jar:ro    # make otel-agent
+  depends_on:
+    kafka-init: { condition: service_completed_successfully }
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    keycloak: { condition: service_healthy }
+  healthcheck:
+    # Paketo health-checker binary (BP_HEALTH_CHECKER_ENABLED in the parent pom) probing readiness on THC_PORT.
+    test: ["CMD", "/workspace/health-check"]
+    interval: 5s
+    timeout: 3s
+    retries: 30
+    start_period: 20s
+
+
 services:
   kafka:
     image: apache/kafka:4.4.0
@@ -94,6 +129,10 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       KC_HEALTH_ENABLED: "true"                   # serves /health/ready on management port 9000
+      # Fixed public URL: tokens get iss=http://localhost:8180/realms/quickcart however Keycloak is reached
+      # (browser on the host, or the rider simulator inside the network via keycloak:8080).
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       # Resolved into quickcart-realm.json at import time; the file itself holds no secrets.
       SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:?set in .env}
       LOADTEST_CLIENT_SECRET: ${LOADTEST_CLIENT_SECRET:?set in .env}
@@ -120,6 +159,105 @@ services:
       timeout: 5s
       retries: 12
       start_period: 30s
+
+  # ---------------------------------------------------------------------------------------------------------------
+  # Apps profile (task 4.3): `make up-all` = infra + every app as a Buildpacks image (`make images`).
+  # Same host ports as infra/run-apps.sh, so run one or the other. Inside the network services use container names;
+  # what a *browser* sees (Keycloak issuer, API base URL) stays localhost.
+  # ---------------------------------------------------------------------------------------------------------------
+  order-service:
+    <<: *app
+    image: quickcart/order-service:local
+    ports: ["8081:8081"]
+    environment:
+      <<: *app-env
+      OTEL_SERVICE_NAME: order-service
+      THC_PORT: "8081"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/order_db
+      QUICKCART_ORDER_INVENTORY_BASEURL: http://inventory-service:8082
+
+  inventory-service:
+    <<: *app
+    image: quickcart/inventory-service:local
+    ports: ["8082:8082"]
+    environment:
+      <<: *app-env
+      OTEL_SERVICE_NAME: inventory-service
+      THC_PORT: "8082"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inventory_db
+
+  payment-service:
+    <<: *app
+    image: quickcart/payment-service:local
+    ports: ["8083:8083"]
+    environment:
+      <<: *app-env
+      OTEL_SERVICE_NAME: payment-service
+      THC_PORT: "8083"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payment_db
+      QUICKCART_PAYMENT_PSPBASEURL: http://mock-psp:8090
+      PSP_WEBHOOK_SECRET: ${PSP_WEBHOOK_SECRET:?set in .env}
+
+  dispatch-service:
+    <<: *app
+    image: quickcart/dispatch-service:local
+    ports: ["8084:8084"]
+    environment:
+      <<: *app-env
+      OTEL_SERVICE_NAME: dispatch-service
+      THC_PORT: "8084"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/dispatch_db
+      SPRING_DATA_REDIS_HOST: redis
+
+  tracking-service:
+    <<: *app
+    image: quickcart/tracking-service:local
+    ports: ["8085:8085"]
+    environment:
+      <<: *app-env
+      OTEL_SERVICE_NAME: tracking-service
+      THC_PORT: "8085"
+      KAFKA_BOOTSTRAP: kafka:19092
+      REDIS_HOST: redis
+
+  gateway:
+    <<: *app
+    image: quickcart/gateway:local
+    ports: ["8080:8080"]
+    environment:
+      <<: *app-env
+      OTEL_SERVICE_NAME: gateway
+      THC_PORT: "8080"
+      REDIS_HOST: redis
+      ORDER_URI: http://order-service:8081
+      INVENTORY_URI: http://inventory-service:8082
+      PAYMENT_URI: http://payment-service:8083
+      DISPATCH_URI: http://dispatch-service:8084
+      TRACKING_URI: http://tracking-service:8085
+
+  mock-psp:
+    <<: *app
+    image: quickcart/mock-psp:local
+    ports: ["8090:8090"]
+    environment:
+      <<: *app-env
+      OTEL_SERVICE_NAME: mock-psp
+      THC_PORT: "8090"
+      QUICKCART_PSP_WEBHOOKURL: http://payment-service:8083/webhooks/psp
+      PSP_WEBHOOK_SECRET: ${PSP_WEBHOOK_SECRET:?set in .env}
+
+  rider-simulator:
+    <<: *app
+    image: quickcart/rider-simulator:local
+    ports: ["8091:8091"]
+    environment:
+      <<: *app-env
+      OTEL_SERVICE_NAME: rider-simulator
+      THC_PORT: "8091"
+      QUICKCART_SIM_DISPATCHBASEURL: http://gateway:8080/api
+      QUICKCART_SIM_AUTH_TOKENURL: http://keycloak:8080/realms/quickcart/protocol/openid-connect/token
+      LOADTEST_CLIENT_SECRET: ${LOADTEST_CLIENT_SECRET:?set in .env}
+      SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:?set in .env}
 
 volumes:
   pgdata:
