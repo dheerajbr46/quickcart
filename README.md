@@ -1,7 +1,6 @@
 # QuickCart — Quick-Commerce Platform (Spring Boot · Kafka · Postgres · Redis)
 
-<!-- Replace <owner> once the repository is on GitHub. -->
-![CI](https://github.com/<owner>/quickcart/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/dheerajbr46/quickcart/actions/workflows/ci.yml/badge.svg)
 
 10-minute grocery delivery backend: 6 Spring Boot microservices coordinating orders, stock, payments
 and rider dispatch through Kafka, with a live tracking map.
@@ -110,7 +109,7 @@ These ports must be free: 3000, 4317, 4318, 5442, 6379, 8080–8085, 8089–8091
 
 ### 2. Configure
 ```bash
-git clone <this repo> quickcart && cd quickcart
+git clone https://github.com/dheerajbr46/quickcart.git && cd quickcart
 cp .env.example .env        # local-only secrets; .env is gitignored
 ```
 `.env` sets the Postgres/Keycloak admin passwords, the PSP webhook secret, the **password of every seed user**
