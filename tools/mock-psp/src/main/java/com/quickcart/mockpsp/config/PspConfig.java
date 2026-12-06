@@ -1,6 +1,7 @@
 package com.quickcart.mockpsp.config;
 
 import java.time.Clock;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.random.RandomGenerator;
 
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -16,8 +17,13 @@ class PspConfig {
         return Clock.systemUTC();
     }
 
+    /**
+     * Thread-safe and java.base only. (Was {@code RandomGenerator.of("L64X128MixRandom")}: not thread-safe although
+     * shared by request threads, and its module {@code jdk.random} is absent from the Paketo JRE, so the container
+     * did not start — bug-log B34.) Every other method of RandomGenerator derives from nextLong().
+     */
     @Bean
     RandomGenerator random() {
-        return RandomGenerator.of("L64X128MixRandom");
+        return () -> ThreadLocalRandom.current().nextLong();
     }
 }
