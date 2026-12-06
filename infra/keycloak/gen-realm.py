@@ -9,6 +9,7 @@ store (ADR-0012):
   riderN    01954a5e-1000-7000-8000-%012d   (same ids as the dispatch seed and the rider-simulator)
   customerN 01954a5e-2000-7000-8000-%012d
   ops1 / admin1  01954a5e-3000-7000-8000-000000000001 / ...002
+  shopperN  01954a5e-4000-7000-8000-%012d   (N = 1..1000, customers for the k6 load tests)
 """
 import json
 import pathlib
@@ -43,6 +44,10 @@ def audience_mapper():
 
 users = [user(f"customer{n}", f"01954a5e-2000-7000-8000-{n:012d}", ["customer"]) for n in range(1, 6)]
 users += [user(f"rider{n}", f"01954a5e-1000-7000-8000-{n:012d}", ["rider"]) for n in range(1, 31)]   # dispatch seeds 30
+# Load-test customers: the gateway limits orders per user (5/s, burst 10), so a flash sale needs many distinct
+# buyers rather than one user hammering the API (load-tests/flash-sale.js).
+SHOPPERS = 1000
+users += [user(f"shopper{n}", f"01954a5e-4000-7000-8000-{n:012d}", ["customer"]) for n in range(1, SHOPPERS + 1)]
 users += [user("ops1", "01954a5e-3000-7000-8000-000000000001", ["ops"]),
           user("admin1", "01954a5e-3000-7000-8000-000000000002", ["admin", "ops"])]
 

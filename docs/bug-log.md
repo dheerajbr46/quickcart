@@ -45,6 +45,10 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 | B33 | 4.2 | saga after restart | orders placed just after an order-service restart were cancelled `STOCK_TIMEOUT` although inventory answered | not a consistency bug (late reply compensated); the restarted consumer got partitions ~30s later — investigated in chaos C5 |
 | B34 | 4.3 | mock-psp | Container crash-looped: `No implementation of the random number generator algorithm "L64X128MixRandom"` | `ThreadLocalRandom`-backed `RandomGenerator` (java.base only, thread-safe); `PspConfigRandomTest` |
 | B35 | 4.3 | build | `make images` ran every IT although it passed `-DskipTests`; one (`DeadLetterAdminIT`) failed under the load of 8 starting containers | `-DskipITs` too; the test now fails with the endpoint's answer instead of an NPE |
+| B36 | 4.4 | dispatch | Orders stuck in RIDER_ASSIGNED / PICKED_UP forever, riders "busy" (6 in the first flash run) | Repeat of a successful accept/pickup/deliver succeeds again, no event (ADR-0015); `DispatchIT` retry test |
+| B37 | 4.4 | gateway | A burst turned away every buyer for 10s with `CIRCUIT_OPEN` | Explicit bulkhead (200, no wait), breaker ignores `BulkheadFullException`, 503 `UPSTREAM_BUSY`; `GatewayIT` burst test |
+| B38 | 4.4 | infra | Load test: the VM's OOM killer took Kafka; recreating it lost every topic, offset and unconsumed event | Kafka log on a volume, `restart: unless-stopped` on infra; memory budget documented |
+| B39 | 4.4 | order + dispatch | Two orders delivered but their payment voided and stock released (`check-invariants`) | Cancel the assignment first; dispatch refuses a cancel after pickup and re-announces; saga pivots forward (ADR-0016) |
 
 ## Details
 
@@ -285,6 +289,57 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
   `entries` field. It passed twice when rerun on an idle machine, and in every full build before.
 - Fix: `make images` passes `-DskipITs`; the helper now asserts the status and prints the response, so a recurrence
   explains itself. Not "fixed" by retrying: a slow admin read is acceptable, a hidden one is not.
+
+### B36 — A retried rider action stranded the order
+- **Symptom:** after the first flash-sale run, 2 orders in RIDER_ASSIGNED and 4 in PICKED_UP for 13+ minutes.
+- **Evidence:** dispatch set the assignment ASSIGNED at 01:21:16.049; the simulator's accept got a 5xx through the
+  gateway, it retried at 01:21:17.378 and got `409 OFFER_NOT_AVAILABLE` — "No open offer" because it was already
+  *its* order. The simulator then went idle; dispatch still had the rider busy. Pickup had the same shape (409
+  `INVALID_STATE` "is PICKED_UP").
+- **Fix (ADR-0015):** a repeat of a successful action succeeds again for the owning rider, publishing nothing.
+  The 6 stranded orders were then finished through the public API as their riders (retrying the same calls).
+- **Lesson:** every state-changing endpoint a client may retry must be idempotent; "409 on the second call" is
+  only correct when the second call means something different.
+
+### B37 — The gateway's invisible bulkhead opened the breaker
+- **Symptom:** in a burst, ~1,950 of 2,000 buyers got 503 `CIRCUIT_OPEN` within the first seconds.
+- **Finding:** I made the fallback log the cause it had been discarding: `BulkheadFullException: Bulkhead
+  'order-service' is full`. Spring Cloud CircuitBreaker silently wraps each breaker in a semaphore bulkhead
+  (enabled when missing, Resilience4j default 25 calls, 0 wait — confirmed in the library's bytecode and with a
+  test asserting the registry). Rejections counted as breaker failures, so local saturation read as "order-service
+  is down" and the breaker shut everyone out for 10s.
+- **Fix:** bulkhead explicit (200, no wait); breaker `ignore-exceptions: BulkheadFullException`; a full bulkhead is
+  503 `UPSTREAM_BUSY` with `Retry-After: 1`. `GatewayIT` bursts 32 calls at a 2-call bulkhead: >16 `UPSTREAM_BUSY`,
+  never `CIRCUIT_OPEN`, breaker CLOSED; removing `ignore-exceptions` fails it.
+
+### B38 — Resource exhaustion on the laptop, and a broker that forgot
+- **Symptoms:** multi-second stalls with no span; then every reservation timed out (`STOCK_TIMEOUT` ×279).
+- **Evidence:** the Docker VM (8 CPUs, 7.75 GiB) was at 7.0 GiB used with 1 GiB swap full and ~350k swap-ins; a
+  gateway thread dump mid-burst showed all 8 event loops RUNNABLE on ordinary work (RSA JWT checks, OTel
+  instrumentation) yet each got ~0.35s of CPU in 5.4s. `docker inspect`: Kafka `OOMKilled=true`, exit 137; `dmesg`:
+  the OOM killer had also taken Tempo. With no restart policy Kafka stayed down.
+- **Then my mistake:** adding `restart:` changed Kafka's config, so `up` recreated the container; it had no volume,
+  so topics, offsets and events already acknowledged to producers were gone. Outboxes stalled ("Topic … not present
+  in metadata"), and events published in between were lost by a second recreate — which led straight to B39.
+- **Fix:** Kafka log on a named volume (`KAFKA_LOG_DIRS`, verified: topics survive `--force-recreate`);
+  `restart: unless-stopped` on infra. The memory budget and the measured limits are in `docs/results.md`.
+- **Lesson:** an outbox guarantees delivery only as far as the broker keeps what it acknowledged; a single broker
+  without persistence quietly breaks at-least-once.
+
+### B39 — Delivered, then refunded: compensation raced a pickup
+- **Found by:** `check-invariants` after B38: two orders CANCELLED (`RIDER_TIMEOUT`) whose assignments were
+  DELIVERED, payment VOIDED, reservation RELEASED.
+- **Timeline (order …8ff5):** CONFIRMED 01:52:47 → rider delivered over HTTP at 01:55:08 while Kafka was down →
+  dispatch's three events waited in its outbox → rider timeout 02:02:47 → saga sent CancelAssignment, VoidPayment
+  and ReleaseStock together → dispatch "always acknowledged" the cancel → CANCELLED.
+- **Root cause:** a design gap, not the outage: compensation ignored the saga's pivot (after pickup the order can
+  only go forward) and the participant that knew (dispatch) acknowledged anyway. Any lag longer than the remaining
+  deadline reproduces it.
+- **Fix (ADR-0016):** assignment cancelled first and alone; payment/stock only after `AssignmentCancelled`;
+  dispatch refuses a cancel after pickup and re-announces OrderPickedUp (+ OrderDelivered); the saga moves
+  CANCELLING → PICKED_UP on that. Unit, IT and dispatch tests; 3 mutants killed.
+- **The two affected orders** stay as they are in the local database (goods out, payment voided): the invariant
+  checker keeps reporting them, which is the point — in production this is a refund-reversal / ops case.
 
 ## Known limitations (deliberate, tracked)
 - A rider who declined or let an offer expire is never re-offered that order; if every nearby rider passes, the order waits for new riders until the 10-minute search deadline, then fails and is cancelled.

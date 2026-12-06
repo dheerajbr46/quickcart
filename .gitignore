@@ -22,3 +22,6 @@ load-tests/out/
 
 # Browser automation output
 .playwright-mcp/
+
+# k6 raw output (numbers worth keeping go to docs/results.md)
+load-tests/results/
