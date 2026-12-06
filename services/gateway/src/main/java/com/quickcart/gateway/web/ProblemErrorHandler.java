@@ -37,6 +37,15 @@ class ProblemErrorHandler implements ErrorWebExceptionHandler {
             };
             return problems.write(exchange, status, code, e.getReason() != null ? e.getReason() : status.toString());
         }
+        if (error instanceof reactor.netty.channel.AbortedException
+                || error instanceof reactor.netty.http.client.PrematureCloseException) {
+            // A pooled keep-alive connection the upstream had just closed (B40): the request was not processed,
+            // so this is retryable, not a 500.
+            log.warn("Upstream connection closed on {}: {}", exchange.getRequest().getPath(), error.toString());
+            exchange.getResponse().getHeaders().set("Retry-After", "1");
+            return problems.write(exchange, HttpStatus.BAD_GATEWAY, "UPSTREAM_CONNECTION_CLOSED",
+                    "The connection to the service closed; retry");
+        }
         log.error("Unhandled gateway error on {}", exchange.getRequest().getPath(), error);
         return problems.write(exchange, HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "Unexpected gateway error");
     }

@@ -23,6 +23,10 @@ spring:
           httpclient:
             connect-timeout: 1000
             response-timeout: 10s
+            # Retire idle pooled connections before the services' Tomcat closes them (B40).
+            pool:
+              max-idle-time: 10s
+              max-life-time: 60s
           globalcors:
             # Preflights (OPTIONS) must get CORS headers even when no route matches them: the track route only
             # matches GET, so its preflight would otherwise fail in the browser (bug-log B30).

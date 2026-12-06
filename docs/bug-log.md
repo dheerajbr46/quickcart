@@ -49,6 +49,7 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 | B37 | 4.4 | gateway | A burst turned away every buyer for 10s with `CIRCUIT_OPEN` | Explicit bulkhead (200, no wait), breaker ignores `BulkheadFullException`, 503 `UPSTREAM_BUSY`; `GatewayIT` burst test |
 | B38 | 4.4 | infra | Load test: the VM's OOM killer took Kafka; recreating it lost every topic, offset and unconsumed event | Kafka log on a volume, `restart: unless-stopped` on infra; memory budget documented |
 | B39 | 4.4 | order + dispatch | Two orders delivered but their payment voided and stock released (`check-invariants`) | Cancel the assignment first; dispatch refuses a cancel after pickup and re-announces; saga pivots forward (ADR-0016) |
+| B40 | 4.4 | gateway | Under load some calls got 500 `INTERNAL_ERROR`: `AbortedException: Connection has been closed BEFORE send operation` | Pool retires idle connections (10s) before Tomcat closes them; a closed connection is 502 `UPSTREAM_CONNECTION_CLOSED` + Retry-After (never sent, safe to retry); `ProblemErrorHandlerTest` |
 
 ## Details
 
