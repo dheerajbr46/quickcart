@@ -48,3 +48,24 @@ sql order_db "with o as (select id, created_at from orders where customer_id lik
   select (select count(*) from o), (select count(*) from c),
     round(percentile_cont(0.5) within group (order by ms)) || ' / ' || round(percentile_cont(0.95) within group (order by ms))
     || ' / ' || round(percentile_cont(0.99) within group (order by ms)) from c"
+# Per stage (orders are assigned to the stage they were placed in) and per saga hop: where the time goes.
+#   placed -> STOCK_RESERVED   order outbox -> inventory -> inventory outbox -> order
+#   STOCK_RESERVED -> CONFIRMED order outbox -> payment -> PSP (HTTP + webhook) -> payment outbox -> order
+echo
+echo "stage  accepted  placed->RESERVED p50/p95  RESERVED->CONFIRMED p50/p95  placed->CONFIRMED p50/p95/p99 (ms)"
+sql order_db "with run as (select id, created_at from orders where customer_id like '01954a5e-4000-%' and created_at >= '$RUN_START'),
+  o as (select id, created_at,   -- stage clock starts at the first order (k6 logs 1,000 shoppers in before that)
+      floor(extract(epoch from created_at - (select min(created_at) from run)) / $STAGE)::int as stage from run),
+  t as (select o.stage,
+      extract(epoch from r.created_at - o.created_at) * 1000 as reserve_ms,
+      extract(epoch from c.created_at - r.created_at) * 1000 as pay_ms,
+      extract(epoch from c.created_at - o.created_at) * 1000 as total_ms
+    from o join order_status_history r on r.order_id = o.id and r.to_status = 'STOCK_RESERVED'
+           join order_status_history c on c.order_id = o.id and c.to_status = 'CONFIRMED'),
+  rates as (select ordinality - 1 as stage, rate from unnest(string_to_array('$RATES', ',')) with ordinality as rate)
+  select coalesce(rates.rate || '/s', 'tail'), (select count(*) from o where o.stage = t.stage),
+    round(percentile_cont(0.5) within group (order by reserve_ms)) || '/' || round(percentile_cont(0.95) within group (order by reserve_ms)),
+    round(percentile_cont(0.5) within group (order by pay_ms)) || '/' || round(percentile_cont(0.95) within group (order by pay_ms)),
+    round(percentile_cont(0.5) within group (order by total_ms)) || '/' || round(percentile_cont(0.95) within group (order by total_ms))
+      || '/' || round(percentile_cont(0.99) within group (order by total_ms))
+  from t left join rates on rates.stage = t.stage group by t.stage, rates.rate order by t.stage"
