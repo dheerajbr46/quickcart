@@ -8,20 +8,26 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import io.micrometer.core.instrument.MeterRegistry;
 
-/** The SSE streams this instance holds, by order. Thread-safe; dead streams are dropped on the first failed send. */
+/**
+ * The SSE streams this instance holds, by order. Thread-safe; dead streams are dropped on the first failed send.
+ * On shutdown every stream is ended first, so Tomcat's graceful shutdown is not held up by streams that never finish
+ * on their own; clients reconnect (to another instance) and get the current state again.
+ */
 @Component
-public class SseHub {
+public class SseHub implements SmartLifecycle {
 
     private static final Logger log = LoggerFactory.getLogger(SseHub.class);
 
     private final Map<UUID, Set<SseEmitter>> streams = new ConcurrentHashMap<>();
     private final MeterRegistry meters;
+    private volatile boolean running;
 
     SseHub(MeterRegistry meters) {
         this.meters = meters;
@@ -67,6 +73,39 @@ public class SseHub {
                 remove(orderId, emitter);
             }
         }));
+    }
+
+    @Override
+    public void start() {
+        running = true;
+    }
+
+    /** Ends every open stream. */
+    @Override
+    public void stop() {
+        running = false;
+        int[] ended = {0};
+        streams.forEach((orderId, emitters) -> emitters.forEach(emitter -> {
+            try {
+                emitter.complete();
+                ended[0]++;
+            } catch (IllegalStateException e) {
+                // already completed
+            }
+        }));
+        streams.clear();
+        log.info("Ended {} SSE stream(s) for shutdown", ended[0]);
+    }
+
+    @Override
+    public boolean isRunning() {
+        return running;
+    }
+
+    /** Stops before Boot's graceful web-server shutdown (DEFAULT_PHASE - 1024), which would otherwise wait for these. */
+    @Override
+    public int getPhase() {
+        return SmartLifecycle.DEFAULT_PHASE;
     }
 
     int count(UUID orderId) {

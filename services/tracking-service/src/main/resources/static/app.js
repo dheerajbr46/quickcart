@@ -164,6 +164,7 @@ function addStatus(status, at) {
     li.innerHTML = `<time>${new Date(t.time).toLocaleTimeString()}</time>${STATUS_TEXT[t.status] || t.status}`;
     return li;
   }));
+  renderEta();   // not on the next tick: no stale ETA next to "Delivered"
   if (['DELIVERED', 'CANCELLED'].includes(view.status)) { layers.rider?.remove(); delete layers.rider; loadOrders().catch(() => {}); }
 }
 
@@ -181,11 +182,12 @@ function placeMarker(key, latlng, emoji, title) {
   layers[key] = L.marker(latlng, { title, icon: L.divIcon({ className: 'marker', html: emoji, iconSize: [24, 24] }) }).addTo(map);
 }
 
-setInterval(() => {
+function renderEta() {
   if (!view.rider || ['PICKED_UP', 'RIDER_ASSIGNED'].indexOf(view.status) < 0) { $('eta').textContent = ''; return; }
   const left = Math.max(0, Math.round((view.rider.assignedAt + view.rider.etaSeconds * 1000 - Date.now()) / 1000));
   $('eta').textContent = `ETA ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-}, 1000);
+}
+setInterval(renderEta, 1000);
 
 const setConn = (text) => { $('conn').textContent = 'stream: ' + text; };
 const showError = (e) => { $('error').textContent = e ? String(e.message || e) : ''; };
