@@ -263,7 +263,7 @@ class OrderApiIT {
     @Test
     void repeatedFailures_openTheBreaker_whichThenFailsFastWithoutCallingInventory() {
         INVENTORY.failNext(1000, 500);
-        for (int i = 0; i < 4; i++) {          // 4 requests × 3 attempts = 12 failed calls ≥ minimum 10
+        for (int i = 0; i < 7; i++) {          // 7 requests × 3 attempts = 21 failed calls ≥ minimum 20 in 10s
             post(customer(), key(), body("tok_visa", item("FLASH-001", 1)));
         }
         assertThat(circuitBreakers.circuitBreaker("inventory").getState().name()).isEqualTo("OPEN");
@@ -273,6 +273,16 @@ class OrderApiIT {
 
         assertThat(response.status()).isEqualTo(503);
         assertThat(INVENTORY.calls()).isEqualTo(calls);
+    }
+
+    @Test
+    void aShortBurstOfFailures_belowTheMinimumCalls_doesNotOpenTheBreaker() {
+        INVENTORY.failNext(12, 500);
+        for (int i = 0; i < 4; i++) {          // 4 requests × 3 attempts = 12 failed calls < minimum 20
+            assertThat(post(customer(), key(), body("tok_visa", item("FLASH-001", 1))).status()).isEqualTo(503);
+        }
+        assertThat(circuitBreakers.circuitBreaker("inventory").getState().name()).isEqualTo("CLOSED");
+        assertThat(post(customer(), key(), body("tok_visa", item("FLASH-001", 1))).status()).isEqualTo(202);
     }
 
     @Test

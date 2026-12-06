@@ -29,7 +29,7 @@ Accept orders, own order lifecycle, orchestrate the saga. Full saga rules: `docs
 - Prices come from inventory, never from the client, and are frozen in `items`. Unknown SKU → 422
   `PRODUCT_NOT_AVAILABLE`; quoted availability < quantity → 409 `OUT_OF_STOCK` (fail fast; the reservation is
   still the authority). Inventory down/slow/circuit open → 503 `INVENTORY_UNAVAILABLE` with `Retry-After: 2`.
-- Resilience4j: Retry(max 3 attempts, 50ms) wraps CircuitBreaker(20-call window, 50%, 5s open). Only
+- Resilience4j: Retry(max 3 attempts, 50ms) wraps CircuitBreaker(10s time window, ≥ 20 calls, 50%, 5s open). Only
   `InventoryUnavailableException` is retried; an open breaker fails fast; unexpected 4xx are ignored by the breaker.
 - `GET /orders/{id}` answers 404 for another customer's order (ids cannot be probed).
 - `customerId` came from header `X-Customer-Id` until Phase 3; now the JWT `sub` (ADR-0012).

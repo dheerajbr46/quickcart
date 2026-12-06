@@ -65,9 +65,12 @@ resilience4j:
   circuitbreaker:
     instances:
       inventory:
-        sliding-window-type: COUNT_BASED
-        sliding-window-size: 20
-        minimum-number-of-calls: 10
+        # Time-based: 10s of calls, so a burst of slow calls under CPU contention cannot open it (a 20-call window
+        # was < 1s of traffic at 20 orders/s, each retry counted; load test 4.4). Opens only when ≥ 20 calls in 10s
+        # and half of them fail: inventory is really down.
+        sliding-window-type: TIME_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 20
         failure-rate-threshold: 50
         wait-duration-in-open-state: 5s
         permitted-number-of-calls-in-half-open-state: 3
