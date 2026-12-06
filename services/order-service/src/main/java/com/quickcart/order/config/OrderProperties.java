@@ -17,7 +17,7 @@ public record OrderProperties(
 
     /** Step deadlines from docs/04-order-saga.md, configurable so tests can shorten them. */
     public record Saga(
-            @DefaultValue("10s") Duration reserveStockTimeout,
+            @DefaultValue("20s") Duration reserveStockTimeout,   // > Kafka failover (10s session + rebalance), ADR-0017
             @DefaultValue("45s") Duration authorizePaymentTimeout,
             @DefaultValue("10m") Duration assignRiderTimeout,
             @DefaultValue("30m") Duration pickupTimeout,

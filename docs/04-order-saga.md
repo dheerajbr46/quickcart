@@ -23,7 +23,7 @@ No cancellation after `RIDER_ASSIGNED` in v1 (customer cancel is a stretch goal)
 ## Step table
 | From | Send | Expect | Timeout (configurable) | On failure/timeout |
 |---|---|---|---|---|
-| PENDING | ReserveStock(holdSeconds=300) | StockReserved | 10s | CANCELLED (send ReleaseStock defensively) |
+| PENDING | ReserveStock(holdSeconds=300) | StockReserved | 20s (> Kafka failover, ADR-0017) | CANCELLED (send ReleaseStock defensively) |
 | STOCK_RESERVED | AuthorizePayment | PaymentAuthorized | 45s | CANCELLING: VoidPayment + ReleaseStock |
 | CONFIRMED | AssignRider | RiderAssigned | 10 min | CANCELLING: CancelAssignment, then (on AssignmentCancelled) VoidPayment + ReleaseStock |
 | RIDER_ASSIGNED | — (wait for rider) | OrderPickedUp | 30 min | alert only (metric + log), no auto-cancel |

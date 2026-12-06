@@ -50,7 +50,18 @@ class MessagingAutoConfigurationTest {
                 .containsEntry(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false)
                 .containsEntry(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
                 .containsEntry(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, ErrorHandlingDeserializer.class)
-                .containsEntry(ErrorHandlingDeserializer.VALUE_DESERIALIZER_CLASS, EnvelopeDeserializer.class));
+                .containsEntry(ErrorHandlingDeserializer.VALUE_DESERIALIZER_CLASS, EnvelopeDeserializer.class)
+                .containsEntry(ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG, 10_000)
+                .containsEntry(ConsumerConfig.HEARTBEAT_INTERVAL_MS_CONFIG, 3_000));
+    }
+
+    @Test
+    void explicitSessionTimeout_isKept() {
+        runner.withPropertyValues("spring.kafka.consumer.properties.session.timeout.ms=6000",
+                        "spring.kafka.consumer.properties.heartbeat.interval.ms=2000")
+                .run(context -> assertThat(context.getBean(ConsumerFactory.class).getConfigurationProperties())
+                        .containsEntry(ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG, "6000")
+                        .containsEntry(ConsumerConfig.HEARTBEAT_INTERVAL_MS_CONFIG, "2000"));
     }
 
     @Test

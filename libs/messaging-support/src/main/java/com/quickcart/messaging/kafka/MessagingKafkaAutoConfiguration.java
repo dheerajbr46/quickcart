@@ -68,6 +68,14 @@ public class MessagingKafkaAutoConfiguration {
             if (!factory.getConfigurationProperties().containsKey(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG)) {
                 config.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
             }
+            // Kafka's default session timeout (45s) leaves a crashed consumer's partitions idle for that long, longer
+            // than the saga's step timeouts: orders were cancelled although the reply had been sent (chaos C5, ADR-0017).
+            // 10s bounds the failover gap; heartbeats every 3s (≤ 1/3 of it, B31) come from a background thread, so
+            // slow listeners do not cause spurious rebalances (max.poll.interval.ms covers those).
+            if (!factory.getConfigurationProperties().containsKey(ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG)) {
+                config.put(ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG, 10_000);
+                config.put(ConsumerConfig.HEARTBEAT_INTERVAL_MS_CONFIG, 3_000);
+            }
             if (!factory.getConfigurationProperties().containsKey(ConsumerConfig.GROUP_ID_CONFIG)) {
                 config.put(ConsumerConfig.GROUP_ID_CONFIG, environment.getRequiredProperty("spring.application.name"));
             }
