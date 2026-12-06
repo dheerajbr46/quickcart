@@ -13,6 +13,11 @@ x-app-env: &app-env
   OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
   OTEL_METRIC_EXPORT_INTERVAL: "10000"
   OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=compose
+  # Keep 10 % of traces (ADR-0020). parentbased: the decision made at the edge travels with the trace, through
+  # HTTP and through Kafka (the outbox stores traceparent), so a kept order is kept whole. OTEL_SAMPLE_RATIO=1 for all.
+  OTEL_TRACES_SAMPLER: parentbased_traceidratio
+  OTEL_TRACES_SAMPLER_ARG: ${OTEL_SAMPLE_RATIO:-0.1}
+  QUICKCART_MESSAGING_RELAY_WAKE_ON_COMMIT: ${WAKE_ON_COMMIT:-true}   # ADR-0019; false = poll only
   QUICKCART_OTLP_METRICS: "true"
   BPL_JVM_THREAD_COUNT: "100"       # Paketo memory calculator: fewer thread stacks than its default 250
   THC_PATH: /actuator/health/readiness

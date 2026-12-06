@@ -47,6 +47,7 @@ if [ "${OTEL:-1}" = 1 ] && [ -f otel/opentelemetry-javaagent.jar ]; then
   export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
   export OTEL_METRIC_EXPORT_INTERVAL=10000
   export OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=local
+  export OTEL_TRACES_SAMPLER=parentbased_traceidratio OTEL_TRACES_SAMPLER_ARG=${OTEL_SAMPLE_RATIO:-0.1}   # ADR-0020
   export QUICKCART_OTLP_METRICS=true    # the apps' own quickcart.* meters (Micrometer OTLP registry)
   echo "OpenTelemetry agent on (traces, logs, metrics → $OTEL_EXPORTER_OTLP_ENDPOINT)"
 else
