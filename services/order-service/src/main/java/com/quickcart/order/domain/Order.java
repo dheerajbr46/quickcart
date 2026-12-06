@@ -147,6 +147,17 @@ public final class Order {
             case OrderPickedUp e when status == OrderStatus.RIDER_ASSIGNED ->
                     advance(OrderStatus.PICKED_UP, SagaStep.AWAIT_DELIVERY, now, "PICKED_UP",
                             new CommitStock(id), new CapturePayment(id));
+            // Pivot (ADR-0016, B39): the rider already has the goods, so the cancellation we started is abandoned and
+            // the order goes forward. Only possible while the assignment cancel is unanswered: payment and stock
+            // compensations are not sent until dispatch confirms the cancel.
+            case OrderPickedUp e when status == OrderStatus.CANCELLING
+                    && pendingCompensations.contains(Compensation.CANCEL_ASSIGNMENT) -> {
+                riderId = e.riderId();
+                cancelReason = null;
+                pendingCompensations.clear();
+                yield advance(OrderStatus.PICKED_UP, SagaStep.AWAIT_DELIVERY, now, "PICKED_UP_BEFORE_CANCEL",
+                        new CommitStock(id), new CapturePayment(id));
+            }
             case OrderDelivered e when status == OrderStatus.PICKED_UP ->
                     advance(OrderStatus.DELIVERED, SagaStep.DONE, now, "DELIVERED");
             case AssignmentCancelled e when status == OrderStatus.CANCELLING -> acknowledge(Compensation.CANCEL_ASSIGNMENT);
@@ -206,15 +217,27 @@ public final class Order {
         cancelReason = reason;
         pendingCompensations.clear();
         pendingCompensations.addAll(compensations);
+        // The assignment goes first, alone (ADR-0016): a rider may have picked up already without us knowing yet
+        // (events in flight). Voiding and releasing then would give away delivered goods; they wait for the cancel.
+        List<Record> commands = pendingCompensations.contains(Compensation.CANCEL_ASSIGNMENT)
+                ? List.of(new CancelAssignment(id, reason))
+                : commandsFor(pendingCompensations, reason);
+        return new Transition(from, status, commands, ReplyOutcome.APPLIED, reason);
+    }
+
+    private List<Record> commandsFor(Set<Compensation> compensations, String reason) {
         List<Record> commands = new ArrayList<>();
-        for (Compensation compensation : compensations) {   // EnumSet iterates in declaration order
+        for (Compensation compensation : Compensation.values()) {   // declaration order
+            if (!compensations.contains(compensation)) {
+                continue;
+            }
             commands.add(switch (compensation) {
                 case CANCEL_ASSIGNMENT -> new CancelAssignment(id, reason);
                 case VOID_PAYMENT -> new VoidPayment(id, reason);
                 case RELEASE_STOCK -> new ReleaseStock(id, reason);
             });
         }
-        return new Transition(from, status, commands, ReplyOutcome.APPLIED, reason);
+        return commands;
     }
 
     private Transition acknowledge(Compensation compensation) {
@@ -222,7 +245,11 @@ public final class Order {
             return ack();
         }
         if (!pendingCompensations.isEmpty()) {
-            return new Transition(status, status, List.of(), ReplyOutcome.ACK, compensation + "_ACKNOWLEDGED");
+            // The assignment is cancelled, so nobody has the goods: now undo payment and stock (ADR-0016).
+            List<Record> next = compensation == Compensation.CANCEL_ASSIGNMENT
+                    ? commandsFor(pendingCompensations, cancelReason)
+                    : List.of();
+            return new Transition(status, status, next, ReplyOutcome.ACK, compensation + "_ACKNOWLEDGED");
         }
         OrderStatus from = status;
         status = OrderStatus.CANCELLED;

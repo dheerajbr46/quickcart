@@ -13,6 +13,7 @@ stateDiagram-v2
   RIDER_ASSIGNED --> PICKED_UP: OrderPickedUp (+CommitStock, +CapturePayment)
   PICKED_UP --> DELIVERED: OrderDelivered
   CANCELLING --> CANCELLED: all compensations acknowledged
+  CANCELLING --> PICKED_UP: OrderPickedUp before the assignment cancel was answered (pivot, ADR-0016)
   DELIVERED --> [*]
   CANCELLED --> [*]
 ```
@@ -24,7 +25,7 @@ No cancellation after `RIDER_ASSIGNED` in v1 (customer cancel is a stretch goal)
 |---|---|---|---|---|
 | PENDING | ReserveStock(holdSeconds=300) | StockReserved | 10s | CANCELLED (send ReleaseStock defensively) |
 | STOCK_RESERVED | AuthorizePayment | PaymentAuthorized | 45s | CANCELLING: VoidPayment + ReleaseStock |
-| CONFIRMED | AssignRider | RiderAssigned | 10 min | CANCELLING: CancelAssignment + VoidPayment + ReleaseStock |
+| CONFIRMED | AssignRider | RiderAssigned | 10 min | CANCELLING: CancelAssignment, then (on AssignmentCancelled) VoidPayment + ReleaseStock |
 | RIDER_ASSIGNED | — (wait for rider) | OrderPickedUp | 30 min | alert only (metric + log), no auto-cancel |
 | PICKED_UP | CommitStock, CapturePayment | OrderDelivered | 60 min | alert only |
 
@@ -69,7 +70,12 @@ order_status_history(id bigserial, order_id uuid, from_status text, to_status te
    - Anything else stale → log at WARN with metric `quickcart.saga.stale_reply`, ignore.
 4. **Compensation tracking:** CANCELLING keeps a set of pending compensations; each ack
    (`PaymentVoided`, `StockReleased`, `AssignmentCancelled`) removes one; empty set → CANCELLED.
-5. Compensation commands are idempotent on the participant side and always acknowledged.
+   **Order (ADR-0016, B39):** when the assignment is among them, `CancelAssignment` is sent first and alone;
+   `VoidPayment`/`ReleaseStock` go out only when `AssignmentCancelled` arrives. If `OrderPickedUp` arrives instead
+   (the rider had the goods; their events were late), the saga passes the pivot: the cancellation is abandoned,
+   the order goes to PICKED_UP and CommitStock + CapturePayment are sent.
+5. Compensation commands are idempotent on the participant side. They are acknowledged, except a
+   `CancelAssignment` after pickup: dispatch refuses it and re-announces `OrderPickedUp` (+ `OrderDelivered`).
 6. Metrics: `quickcart.saga.duration{outcome}`, `quickcart.orders.status{status}` counter,
    `quickcart.saga.timeouts{step}`.
 

@@ -89,7 +89,11 @@ On `AssignRider`: create assignment SEARCHING (search_deadline = now + 10 min), 
 | POST | `/riders/{id}/orders/{orderId}/pickup` | outbox `OrderPickedUp` |
 | POST | `/riders/{id}/orders/{orderId}/deliver` | outbox `OrderDelivered`, rider AVAILABLE |
 
-All transitions validate the rider owns the assignment and state is correct (409 otherwise).
+All transitions validate the rider owns the assignment and state is correct (409 otherwise). A repeat of an action
+that already succeeded for this rider (accept when ASSIGNED, pickup when PICKED_UP, deliver when DELIVERED) answers
+success again and emits nothing (ADR-0015, B36): rider apps retry after lost responses.
+`CancelAssignment` for a PICKED_UP/DELIVERED assignment is refused: no `AssignmentCancelled`; `OrderPickedUp`
+(+ `OrderDelivered`) is published again so the saga goes forward (ADR-0016, B39).
 Since 3.2 the caller is the JWT `sub` (Keycloak user id = rider id, ADR-0012); a path `{id}` that is not the
 caller is 403 `NOT_YOUR_RIDER`, a token without role `rider` is 403 `FORBIDDEN`.
 

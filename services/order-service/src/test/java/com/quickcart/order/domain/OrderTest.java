@@ -123,18 +123,18 @@ class OrderTest {
                 row(PENDING, STOCK_FAILED, CANCELLED, List.of(new ReleaseStock(ID, "STOCK_UNAVAILABLE")), ReplyOutcome.APPLIED),
                 row(STOCK_RESERVED, PAY_FAILED, CANCELLING,
                         List.of(new VoidPaymentRow("PAYMENT_DECLINED").cmd(), new ReleaseStock(ID, "PAYMENT_DECLINED")), ReplyOutcome.APPLIED),
-                row(CONFIRMED, RIDER_FAILED, CANCELLING, List.of(new CancelAssignment(ID, "NO_RIDER"),
-                        new VoidPaymentRow("NO_RIDER").cmd(), new ReleaseStock(ID, "NO_RIDER")), ReplyOutcome.APPLIED),
+                // with an assignment to undo, it goes first and alone (ADR-0016): payment/stock wait for its answer
+                row(CONFIRMED, RIDER_FAILED, CANCELLING, List.of(new CancelAssignment(ID, "NO_RIDER")), ReplyOutcome.APPLIED),
                 // late replies (rule 3)
                 row(CANCELLING, PAY_AUTHORIZED, CANCELLING, List.of(new VoidPaymentRow("LATE_AUTHORIZATION").cmd()), ReplyOutcome.LATE),
                 row(CANCELLED, PAY_AUTHORIZED, CANCELLED, List.of(new VoidPaymentRow("LATE_AUTHORIZATION").cmd()), ReplyOutcome.LATE),
                 row(CANCELLED, STOCK_RESERVED_, CANCELLED, List.of(new ReleaseStock(ID, "LATE_RESERVATION")), ReplyOutcome.LATE),
                 row(CANCELLING, RIDER_ASSIGNED_, CANCELLING, List.of(new CancelAssignment(ID, "LATE_ASSIGNMENT")), ReplyOutcome.LATE),
                 row(CANCELLED, RIDER_ASSIGNED_, CANCELLED, List.of(new CancelAssignment(ID, "LATE_ASSIGNMENT")), ReplyOutcome.LATE),
-                row(CONFIRMED, RES_EXPIRED, CANCELLING, List.of(new CancelAssignment(ID, "RESERVATION_EXPIRED"),
-                        new VoidPaymentRow("RESERVATION_EXPIRED").cmd()), ReplyOutcome.APPLIED),
-                row(RIDER_ASSIGNED, RES_EXPIRED, CANCELLING, List.of(new CancelAssignment(ID, "RESERVATION_EXPIRED"),
-                        new VoidPaymentRow("RESERVATION_EXPIRED").cmd()), ReplyOutcome.APPLIED),
+                row(CONFIRMED, RES_EXPIRED, CANCELLING, List.of(new CancelAssignment(ID, "RESERVATION_EXPIRED")), ReplyOutcome.APPLIED),
+                row(RIDER_ASSIGNED, RES_EXPIRED, CANCELLING, List.of(new CancelAssignment(ID, "RESERVATION_EXPIRED")), ReplyOutcome.APPLIED),
+                // pivot (B39): picked up before the assignment cancel was answered → forward, not compensate
+                row(CANCELLING, PICKED, PICKED_UP, List.of(new CommitStock(ID), new CapturePayment(ID)), ReplyOutcome.APPLIED),
                 // acks: recorded, no state change, in any state
                 row(CONFIRMED, RES_CONFIRMED, CONFIRMED, List.of(), ReplyOutcome.ACK),
                 row(RIDER_ASSIGNED, RES_CONFIRMED, RIDER_ASSIGNED, List.of(), ReplyOutcome.ACK),
@@ -148,7 +148,9 @@ class OrderTest {
                 // compensation acks while CANCELLING with all three pending: one removed, still CANCELLING
                 row(CANCELLING, STOCK_RELEASED, CANCELLING, List.of(), ReplyOutcome.ACK),
                 row(CANCELLING, PAY_VOIDED, CANCELLING, List.of(), ReplyOutcome.ACK),
-                row(CANCELLING, ASSIGNMENT_CANCELLED, CANCELLING, List.of(), ReplyOutcome.ACK),
+                // ...and the assignment's cancel releases the deferred payment and stock compensations
+                row(CANCELLING, ASSIGNMENT_CANCELLED, CANCELLING,
+                        List.of(new VoidPaymentRow("EARLIER").cmd(), new ReleaseStock(ID, "EARLIER")), ReplyOutcome.ACK),
                 // stale examples
                 row(STOCK_RESERVED, RES_EXPIRED, STOCK_RESERVED, List.of(), ReplyOutcome.STALE),
                 row(STOCK_RESERVED, STOCK_RESERVED_, STOCK_RESERVED, List.of(), ReplyOutcome.STALE),
@@ -260,6 +262,39 @@ class OrderTest {
         }
     }
 
+    /**
+     * B39: the rider timeout fired while the rider's pickup/delivery events were still in flight (Kafka down). The
+     * old saga voided the payment and released the stock in the same breath as cancelling the assignment, for goods
+     * already handed over. Now: cancel the assignment only; the pickup that arrives instead moves the order forward.
+     */
+    @Test
+    void riderTimeout_racingAPickup_goesForward_andNeverVoidsThePayment() {
+        Order order = inState(CONFIRMED);
+        Transition timeout = order.onTimeout(order.saga().stepDeadline().plusMillis(1));
+        assertThat(timeout.commands()).containsExactly(new CancelAssignment(ID, "RIDER_TIMEOUT"));
+
+        Transition picked = order.apply(PICKED, NOW);
+        assertThat(picked.to()).isEqualTo(PICKED_UP);
+        assertThat(picked.commands()).containsExactly(new CommitStock(ID), new CapturePayment(ID));
+        assertThat(order.cancelReason()).isNull();
+        assertThat(order.riderId()).isEqualTo(RIDER);
+        assertThat(order.apply(DELIVERED_, NOW).to()).isEqualTo(DELIVERED);
+    }
+
+    @Test
+    void riderTimeout_whenDispatchCancels_thenVoidsAndReleases_thenCancelled() {
+        Order order = inState(CONFIRMED);
+        order.onTimeout(order.saga().stepDeadline().plusMillis(1));
+
+        Transition cancelled = order.apply(ASSIGNMENT_CANCELLED, NOW);
+        assertThat(cancelled.commands()).containsExactly(new VoidPaymentRow("RIDER_TIMEOUT").cmd(),
+                new ReleaseStock(ID, "RIDER_TIMEOUT"));
+        assertThat(order.apply(PICKED, NOW).outcome()).isEqualTo(ReplyOutcome.STALE);   // cancel confirmed: no pivot
+        order.apply(PAY_VOIDED, NOW);
+        assertThat(order.apply(STOCK_RELEASED, NOW).to()).isEqualTo(CANCELLED);
+        assertThat(order.cancelReason()).isEqualTo("RIDER_TIMEOUT");
+    }
+
     @Test
     void ackForACompensationThatWasNotPending_doesNotCompleteCancellation() {
         Order order = inState(CANCELLING, EnumSet.of(VOID_PAYMENT, RELEASE_STOCK));
@@ -275,8 +310,8 @@ class OrderTest {
                 Arguments.of(PENDING, CANCELLED, List.of(new ReleaseStock(ID, "STOCK_TIMEOUT")), ReplyOutcome.APPLIED, "STOCK_TIMEOUT"),
                 Arguments.of(STOCK_RESERVED, CANCELLING, List.of(new VoidPaymentRow("PAYMENT_TIMEOUT").cmd(),
                         new ReleaseStock(ID, "PAYMENT_TIMEOUT")), ReplyOutcome.APPLIED, "PAYMENT_TIMEOUT"),
-                Arguments.of(CONFIRMED, CANCELLING, List.of(new CancelAssignment(ID, "RIDER_TIMEOUT"),
-                        new VoidPaymentRow("RIDER_TIMEOUT").cmd(), new ReleaseStock(ID, "RIDER_TIMEOUT")), ReplyOutcome.APPLIED, "RIDER_TIMEOUT"),
+                Arguments.of(CONFIRMED, CANCELLING, List.of(new CancelAssignment(ID, "RIDER_TIMEOUT")), ReplyOutcome.APPLIED,
+                        "RIDER_TIMEOUT"),
                 Arguments.of(RIDER_ASSIGNED, RIDER_ASSIGNED, List.of(), ReplyOutcome.ALERT, "PICKUP_OVERDUE"),
                 Arguments.of(PICKED_UP, PICKED_UP, List.of(), ReplyOutcome.ALERT, "DELIVERY_OVERDUE"));
     }

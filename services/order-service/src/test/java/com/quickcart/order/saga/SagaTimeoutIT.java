@@ -30,6 +30,7 @@ import com.quickcart.contracts.PaymentAuthorized;
 import com.quickcart.contracts.PaymentCaptured;
 import com.quickcart.contracts.PaymentVoided;
 import com.quickcart.contracts.ReservationConfirmed;
+import com.quickcart.contracts.OrderDelivered;
 import com.quickcart.contracts.ReservationExpired;
 import com.quickcart.contracts.RiderAssigned;
 import com.quickcart.contracts.StockCommitted;
@@ -121,9 +122,11 @@ class SagaTimeoutIT {
         UUID order = confirmedOrder();
 
         await().atMost(WAIT).until(() -> status(order).equals("CANCELLING"));
+        // The assignment first, alone (ADR-0016); payment and stock only once dispatch confirms the cancel.
+        assertThat(commandsAfter(order, "AssignRider")).containsExactly("CancelAssignment");
+        reply(order, new AssignmentCancelled(order, null));
         assertThat(commandsAfter(order, "AssignRider")).containsExactly("CancelAssignment", "VoidPayment", "ReleaseStock");
 
-        reply(order, new AssignmentCancelled(order, null));
         reply(order, new PaymentVoided(order, null));
         reply(order, new StockReleased(order, "RIDER_TIMEOUT"));
 
@@ -273,8 +276,9 @@ class SagaTimeoutIT {
         reply(order, new ReservationExpired(order));
 
         assertThat(status(order)).isEqualTo("CANCELLING");
-        assertThat(commandsAfter(order, "AssignRider")).containsExactly("CancelAssignment", "VoidPayment");
+        assertThat(commandsAfter(order, "AssignRider")).containsExactly("CancelAssignment");
         reply(order, new AssignmentCancelled(order, null));
+        assertThat(commandsAfter(order, "AssignRider")).containsExactly("CancelAssignment", "VoidPayment");
         reply(order, new PaymentVoided(order, null));
         assertThat(status(order)).isEqualTo("CANCELLED");
         assertThat(cancelReason(order)).isEqualTo("RESERVATION_EXPIRED");
@@ -288,7 +292,25 @@ class SagaTimeoutIT {
         reply(order, new ReservationExpired(order));
 
         assertThat(status(order)).isEqualTo("CANCELLING");
-        assertThat(commandsAfter(order, "AssignRider")).containsExactly("CancelAssignment", "VoidPayment");
+        assertThat(commandsAfter(order, "AssignRider")).containsExactly("CancelAssignment");
+    }
+
+    /**
+     * B39 end to end: the rider timeout fires while the rider's pickup is still in flight. Dispatch refuses the
+     * cancel and re-announces the pickup; the order goes forward and the payment is captured, never voided.
+     */
+    @Test
+    void riderTimeout_racingAPickup_goesForward_capturesNotVoids() {
+        UUID order = confirmedOrder();
+        await().atMost(WAIT).until(() -> status(order).equals("CANCELLING"));
+
+        reply(order, new OrderPickedUp(order, RIDER, Instant.now()));   // what dispatch re-announces on the cancel
+
+        assertThat(status(order)).isEqualTo("PICKED_UP");
+        assertThat(cancelReason(order)).isNull();
+        assertThat(commandsAfter(order, "AssignRider")).containsExactly("CancelAssignment", "CommitStock", "CapturePayment");
+        reply(order, new OrderDelivered(order, RIDER, Instant.now()));
+        assertThat(status(order)).isEqualTo("DELIVERED");
     }
 
     @Test
