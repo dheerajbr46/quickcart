@@ -2,6 +2,9 @@ package com.quickcart.order.api;
 
 import java.util.List;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -20,6 +23,8 @@ import com.quickcart.order.domain.InvalidOrderException;
 /** RFC 9457 problem details, each with a stable machine-readable {@code code}. */
 @RestControllerAdvice
 class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
     @ExceptionHandler(OrderExceptions.NoStoreInRange.class)
     ProblemDetail noStoreInRange(OrderExceptions.NoStoreInRange e) {
@@ -58,6 +63,8 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(InventoryUnavailableException.class)
     ResponseEntity<ProblemDetail> inventoryUnavailable(InventoryUnavailableException e) {
+        // The client gets a generic 503; the cause (timeout, reset, open breaker) must be in our logs (bug-log B32).
+        log.warn("Placing an order failed, inventory unavailable: {}", e.getMessage(), e.getCause());
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header(HttpHeaders.RETRY_AFTER, "2")
                 .body(problem(HttpStatus.SERVICE_UNAVAILABLE, "INVENTORY_UNAVAILABLE", "Store service is unavailable, retry shortly"));
     }
