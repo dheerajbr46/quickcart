@@ -1,6 +1,6 @@
 COMPOSE = docker compose -f infra/docker-compose.yml --env-file .env
 
-.PHONY: up down logs topics reset verify apps apps-stop smoke check-isolation check-invariants test-invariants
+.PHONY: up down logs topics reset verify apps apps-stop smoke check-isolation check-invariants test-invariants otel-agent
 
 # Compose is run with --env-file .env, so every compose target needs the file to exist.
 .env:
@@ -51,5 +51,16 @@ check-invariants: .env
 # Proves every invariant check fires: fixture + corruptions inside rolled-back transactions. Needs `make up`.
 test-invariants: .env
 	load-tests/check-invariants.sh --selftest
+
+# OpenTelemetry Java agent (traces, logs and JVM/HTTP metrics to the lgtm container). Pinned and checksum-verified;
+# infra/run-apps.sh attaches it when the jar is present (OTEL=0 to run without).
+OTEL_AGENT_VERSION = 2.34.0
+OTEL_AGENT_URL = https://repo1.maven.org/maven2/io/opentelemetry/javaagent/opentelemetry-javaagent/$(OTEL_AGENT_VERSION)/opentelemetry-javaagent-$(OTEL_AGENT_VERSION).jar
+otel-agent: otel/opentelemetry-javaagent.jar
+otel/opentelemetry-javaagent.jar:
+	mkdir -p otel
+	curl -fsSL -o otel/agent.download $(OTEL_AGENT_URL)
+	echo "$$(curl -fsSL $(OTEL_AGENT_URL).sha1)  otel/agent.download" | shasum -a 1 -c -
+	mv otel/agent.download otel/opentelemetry-javaagent.jar
 
 # Claude Code: add up-all (apps profile), otel-agent, k8s-up targets as phases require.

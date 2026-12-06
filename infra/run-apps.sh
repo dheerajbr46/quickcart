@@ -40,6 +40,19 @@ set -a; . ./.env; set +a          # PSP_WEBHOOK_SECRET (payment, mock-psp), Keyc
 mkdir -p "$RUN"
 stop_all
 
+# OpenTelemetry agent (make otel-agent) → lgtm on :4318. On by default when the jar is there; OTEL=0 disables.
+if [ "${OTEL:-1}" = 1 ] && [ -f otel/opentelemetry-javaagent.jar ]; then
+  OTEL=1
+  export OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-http://localhost:4318}
+  export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+  export OTEL_METRIC_EXPORT_INTERVAL=10000
+  export OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=local
+  export QUICKCART_OTLP_METRICS=true    # the apps' own quickcart.* meters (Micrometer OTLP registry)
+  echo "OpenTelemetry agent on (traces, logs, metrics → $OTEL_EXPORTER_OTLP_ENDPOINT)"
+else
+  OTEL=0
+fi
+
 echo "building jars..."
 ./mvnw -q -B -DskipTests package
 
@@ -49,7 +62,11 @@ for app in "${APPS[@]}"; do
     echo "port $port is already in use (another $name?)" >&2; exit 1
   fi
   jar=$(ls "$dir"/target/"$name"-*.jar)
-  nohup java -jar "$jar" >"$RUN/$name.log" 2>&1 &
+  agent=()
+  if [ "$OTEL" = 1 ]; then
+    agent=(-javaagent:otel/opentelemetry-javaagent.jar)
+  fi
+  OTEL_SERVICE_NAME=$name nohup java "${agent[@]+"${agent[@]}"}" -jar "$jar" >"$RUN/$name.log" 2>&1 &
   echo $! >"$RUN/$name.pid"
 done
 
