@@ -3,7 +3,7 @@
 ## Machine
 Apple M1 Pro (8 cores), 16 GB. Docker Desktop VM: 8 CPUs, 7.75 GiB, 1 GiB swap. Everything on one box: 14 containers
 (8 apps at `mem_limit 768m`, Kafka, Postgres, Redis, Keycloak, Grafana/Tempo/Loki/Prometheus), the OpenTelemetry agent
-on every JVM with **100 % trace sampling**, and k6 on the host. Numbers are for this setup, not a capacity claim.
+on every JVM with **100 % trace sampling** (10 % from the ADR-0020 section on), and k6 on the host. Numbers are for this setup, not a capacity claim.
 
 ## Flash sale — `load-tests/flash-sale.sh` (the correctness headline)
 100 units of FLASH-001; every buyer orders 1. Buyers behave like the app: 429/503/504 are retried after
@@ -43,9 +43,32 @@ asynchronous placed → CONFIRMED p95 does not — that's CPU-bound saga process
   and each 5 s open period rejected ~100 orders with 503 `INVENTORY_UNAVAILABLE`. A 10 s time window (≥ 20 calls)
   opens only when inventory is really failing: 20/s went from 44 % to 99.9 % accepted.
 
+## Latency and capacity (ADR-0019 + ADR-0020)
+Wake the outbox relay on commit (ADR-0019) and keep 10 % of traces (ADR-0020). Same images, switched by
+`WAKE_ON_COMMIT` / `OTEL_SAMPLE_RATIO`; steady state 1 → 10 → 20 → 30 orders/s, 45 s each; **Docker Desktop restarted
+before every run** and runs ordered baseline / new / new / baseline, so drift cancels (raw output:
+[demo/perf-abba.txt](demo/perf-abba.txt)).
+
+| | Baseline (2 runs) | Both changes (2 runs) |
+|---|---|---|
+| 1/s placed → CONFIRMED p50 | 463 / 465 ms | 288 / 257 ms (200 ms of it is the mock PSP's webhook delay) |
+| 1/s placed → STOCK_RESERVED p50 | 97 / 119 ms | 25 / 19 ms |
+| 10/s placed → CONFIRMED p50 / p95 | 464 / 824 ms · 1.1 / 3.0 s | 262 / 234 ms · 0.9 / 0.3 s |
+| 20/s accepted | 85 % / 36 % | 99.6 % / 99.9 % |
+| 20/s POST p95 | 2.3 / 6.0 s | 0.59 / 0.74 s |
+| 20/s placed → CONFIRMED p50 / p95 | 2.1 / 0.9 s · 4.9 / 5.5 s | 0.27 / 0.27 s · 1.8 / 1.4 s |
+| 30/s accepted | 15 % / 31 % | 96 % / 70 % |
+| lgtm CPU (avg) · all containers | 118 / 97 % · 528 / 504 % | 52 / 36 % · 485 / 392 % (for 2–4× more orders) |
+
+Reading it honestly: at idle the gain is ADR-0019 (CPU is not the limit at 1/s; our own share of placed → CONFIRMED
+went from ~265 ms to ~70 ms). Under load most of the gain is capacity freed by ADR-0020 (the baseline VM ended each
+run with swap full and load average ~40). The two were not separated under load: those runs coincided with host
+swapping (bug-log B44) and were discarded. It is not "20× faster": ~1.7× end-to-end at idle (bounded by the simulated
+PSP), 3–8× on latency at 20/s, and the box now sustains 20/s cleanly where the baseline failed.
+
 ## What I would change next
 1. ~~Breaker: time-based window~~ — done (table above).
-2. Sample traces at 10 % under load (`OTEL_TRACES_SAMPLER=parentbased_traceidratio`).
+2. ~~Sample traces at 10 % under load~~ — done with wake-on-commit (next section).
 3. Give Docker ≥ 12 GB, or run load tests against Kubernetes with separate nodes (Phase 5).
 4. Verify JWT once at the edge for internal hops (trade-off: defense in depth; ADR-0012).
 

@@ -84,12 +84,12 @@ More: [docs/01-architecture.md](docs/01-architecture.md) · [all diagrams](docs/
 8 sequence diagrams, state machines, class and ER diagrams) · [ADRs](docs/adr) — why each design choice was made.
 
 ## Results
-Measured on a laptop (M1 Pro, everything in one 7.75 GiB Docker VM, 100 % tracing) — [details and limits](docs/results.md).
+Measured on a laptop (M1 Pro, everything in one 7.75 GiB Docker VM, 10 % trace sampling) — [details and limits](docs/results.md).
 
 | Scenario | Result |
 |---|---|
 | Flash sale (2,000 buyers / 10 s, 100 units) | **100 sold, 0 oversold** (every run, incl. Kafka killed) |
-| Steady state | 20 orders/s with 99.9 % accepted; POST p95 0.8 s; placed → CONFIRMED p50 1.4 s |
+| Steady state | 20 orders/s: 99.9 % accepted, POST p95 0.7 s, placed → CONFIRMED p50 0.27 s (ADR-0019/0020: was 36–85 % accepted, p50 0.9–2.1 s) |
 | Chaos C1–C6 | No invariant broken; instance crash loses no orders after ADR-0017 |
 | Bugs found by load + chaos | B36–B42 (retry safety, bulkhead, broker persistence, saga pivot, stale connections, failover gap, SSE shutdown) |
 
