@@ -184,10 +184,38 @@ class DispatchIT {
         assertThat(post("/riders/" + R1 + "/offers/" + order + "/accept", R2).status()).isEqualTo(403);
         assertThat(post("/riders/" + R1 + "/orders/" + order + "/pickup", R1).status()).isEqualTo(409);
         assertThat(post("/riders/" + R1 + "/offers/" + order + "/accept", R1).status()).isEqualTo(200);
-        assertThat(post("/riders/" + R1 + "/offers/" + order + "/accept", R1).code()).isEqualTo("OFFER_NOT_AVAILABLE");
+        assertThat(post("/riders/" + R1 + "/offers/" + order + "/decline", R1).code()).isEqualTo("OFFER_NOT_AVAILABLE");
         assertThat(post("/riders/" + R1 + "/orders/" + order + "/deliver", R1).status()).isEqualTo(409);
         assertThat(post("/riders/" + R1 + "/offline", R1).status()).isEqualTo(409);
         assertThat(post("/riders/" + R1 + "/offers/" + UUID.randomUUID() + "/accept", R1).status()).isEqualTo(404);
+    }
+
+    /**
+     * B36: the rider's first call succeeded but the answer was lost (gateway error, timeout), so the app retries.
+     * A retry must succeed again without a second event; a 409 made the simulator drop the order, which then sat in
+     * RIDER_ASSIGNED / PICKED_UP forever with its rider marked busy.
+     */
+    @Test
+    void retriedRiderActions_succeedAgain_andEmitOneEventEach() {
+        online(R1, metresNorthOfPickup(100));
+        UUID order = UUID.randomUUID();
+        assign(order);
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            Response accepted = post("/riders/" + R1 + "/offers/" + order + "/accept", R1);
+            assertThat(accepted.status()).isEqualTo(200);
+            assertThat(accepted.body().get("status").asString()).isEqualTo("ASSIGNED");
+        }
+        assertThat(post("/riders/" + R1 + "/orders/" + order + "/pickup", R1).status()).isEqualTo(204);
+        assertThat(post("/riders/" + R1 + "/orders/" + order + "/pickup", R1).status()).isEqualTo(204);
+        assertThat(post("/riders/" + R1 + "/offers/" + order + "/accept", R1).code()).isEqualTo("OFFER_NOT_AVAILABLE");  // stale
+        assertThat(post("/riders/" + R1 + "/orders/" + order + "/deliver", R1).status()).isEqualTo(204);
+        assertThat(post("/riders/" + R1 + "/orders/" + order + "/deliver", R1).status()).isEqualTo(204);
+        assertThat(post("/riders/" + R1 + "/orders/" + order + "/pickup", R1).code()).isEqualTo("INVALID_STATE");     // stale
+
+        assertThat(events(order)).map(e -> e.getClass().getSimpleName())
+                .containsExactly("RiderAssigned", "OrderPickedUp", "OrderDelivered");
+        assertThat(riderStatus(R1)).isEqualTo("AVAILABLE");
     }
 
     @Test
@@ -320,6 +348,34 @@ class DispatchIT {
         assertThat(riderStatus(R1)).isEqualTo("AVAILABLE");
         assertThat(events(order)).containsExactly(new AssignmentCancelled(order, R1));
         assertThat(events(never)).containsExactly(new AssignmentCancelled(never, null));
+    }
+
+    /** B39: a cancel that raced the pickup is refused, and the facts are re-announced so the saga goes forward. */
+    @Test
+    void cancelAfterPickupOrDelivery_isRefused_andReannouncesWhatHappened() {
+        online(R1, metresNorthOfPickup(100));
+        online(R2, metresNorthOfPickup(200));
+        UUID pickedUp = UUID.randomUUID();
+        UUID delivered = UUID.randomUUID();
+        assign(pickedUp);
+        post("/riders/" + R1 + "/offers/" + pickedUp + "/accept", R1);
+        post("/riders/" + R1 + "/orders/" + pickedUp + "/pickup", R1);
+        assign(delivered);
+        post("/riders/" + R2 + "/offers/" + delivered + "/accept", R2);
+        post("/riders/" + R2 + "/orders/" + delivered + "/pickup", R2);
+        post("/riders/" + R2 + "/orders/" + delivered + "/deliver", R2);
+
+        dispatch.cancel(envelope(pickedUp, new CancelAssignment(pickedUp, "RIDER_TIMEOUT")), new CancelAssignment(pickedUp, "RIDER_TIMEOUT"));
+        dispatch.cancel(envelope(delivered, new CancelAssignment(delivered, "RIDER_TIMEOUT")), new CancelAssignment(delivered, "RIDER_TIMEOUT"));
+
+        assertThat(status(pickedUp)).isEqualTo("PICKED_UP");
+        assertThat(status(delivered)).isEqualTo("DELIVERED");
+        assertThat(riderStatus(R1)).isEqualTo("ASSIGNED");   // still carrying the order
+        assertThat(events(pickedUp)).map(e -> e.getClass().getSimpleName())
+                .containsExactly("RiderAssigned", "OrderPickedUp", "OrderPickedUp");
+        assertThat(events(delivered)).map(e -> e.getClass().getSimpleName())
+                .containsExactly("RiderAssigned", "OrderPickedUp", "OrderDelivered", "OrderPickedUp", "OrderDelivered");
+        assertThat(events(delivered)).noneMatch(AssignmentCancelled.class::isInstance);
     }
 
     @Test

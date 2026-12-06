@@ -109,6 +109,9 @@ public class DispatchService {
     @Transactional
     public Assignment accept(UUID riderId, UUID orderId) {
         Assignment assignment = owned(riderId, orderId);
+        if (assignment.status() == AssignmentStatus.ASSIGNED) {
+            return assignment;   // a retry after a lost response: already this rider's (ADR-0015, bug-log B36)
+        }
         if (assignment.status() != AssignmentStatus.OFFERED || assignment.offerExpiresAt() == null
                 || !assignment.offerExpiresAt().isAfter(clock.instant())) {
             throw conflict("OFFER_NOT_AVAILABLE", "No open offer for order " + orderId);
@@ -185,6 +188,9 @@ public class DispatchService {
     @Transactional
     public void pickup(UUID riderId, UUID orderId) {
         Assignment assignment = owned(riderId, orderId);
+        if (assignment.status() == AssignmentStatus.PICKED_UP) {
+            return;   // retry (ADR-0015): no second OrderPickedUp
+        }
         if (assignment.status() != AssignmentStatus.ASSIGNED) {
             throw conflict("INVALID_STATE", "Order " + orderId + " is " + assignment.status());
         }
@@ -195,6 +201,9 @@ public class DispatchService {
     @Transactional
     public void deliver(UUID riderId, UUID orderId) {
         Assignment assignment = owned(riderId, orderId);
+        if (assignment.status() == AssignmentStatus.DELIVERED) {
+            return;   // retry (ADR-0015): no second OrderDelivered, the rider is already free
+        }
         if (assignment.status() != AssignmentStatus.PICKED_UP) {
             throw conflict("INVALID_STATE", "Order " + orderId + " is " + assignment.status());
         }
@@ -203,7 +212,12 @@ public class DispatchService {
         publish(orderId, new OrderDelivered(orderId, riderId, clock.instant()));
     }
 
-    /** Compensation: always acknowledged, even when there is nothing to cancel. */
+    /**
+     * Compensation. Acknowledged with AssignmentCancelled when there is nothing (left) to cancel. Refused once the
+     * rider has the goods (ADR-0016, B39): the saga's cancel raced a pickup whose events it has not seen yet, so
+     * we re-announce what happened instead (OrderPickedUp, and OrderDelivered if so) and the saga goes forward.
+     * Acknowledging here made the saga void the payment for groceries already handed over.
+     */
     public void cancel(EventEnvelope envelope, CancelAssignment command) {
         idempotent.handle(envelope, () -> {
             Assignment assignment = repository.lockByOrderId(command.orderId()).orElse(null);
@@ -218,10 +232,17 @@ public class DispatchService {
                             freeRider(riderId, assignment.status() == AssignmentStatus.OFFERED ? RiderStatus.OFFERED : RiderStatus.ASSIGNED);
                         }
                     }
-                    case PICKED_UP -> {
-                        // The saga never cancels after pickup; if it does, something is wrong upstream.
-                        log.error("CancelAssignment for order {} after pickup", command.orderId());
-                        meters.counter("quickcart.dispatch.cancel_after_pickup").increment();
+                    case PICKED_UP, DELIVERED -> {
+                        log.warn("CancelAssignment for order {} refused: already {}; re-announcing", command.orderId(),
+                                assignment.status());
+                        meters.counter("quickcart.dispatch.cancel_refused", "status", assignment.status().name()).increment();
+                        // Times are when we re-announce: the originals are on their way, and the saga ignores the
+                        // second copy of each (STALE).
+                        publish(command.orderId(), new OrderPickedUp(command.orderId(), riderId, clock.instant()));
+                        if (assignment.status() == AssignmentStatus.DELIVERED) {
+                            publish(command.orderId(), new OrderDelivered(command.orderId(), riderId, clock.instant()));
+                        }
+                        return;
                     }
                     default -> {
                     }
