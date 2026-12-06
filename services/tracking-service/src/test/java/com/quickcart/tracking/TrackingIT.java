@@ -156,6 +156,11 @@ class TrackingIT {
         UUID rider = UUID.randomUUID();
         publish(kafka, envelopes, Topics.DISPATCH_EVENTS, order.toString(), new RiderAssigned(order, rider, 300));
         await().atMost(Duration.ofSeconds(30)).until(() -> store.orderOfRider(rider).isPresent());
+        // The location pipeline must be live before timing anything (a consumer still joining would make the
+        // burst below look throttled to zero — seen once in a full build).
+        ping(rider, 16.9, 78.0);
+        await().atMost(Duration.ofSeconds(30)).until(() -> store.find(order).orElseThrow().riderLat() != null);
+        Thread.sleep(1100);                                               // let that ping's throttle window close
         try (SseClient sse = SseClient.open(port, "/orders/" + order + "/track", TestTokens.customer(CUSTOMER))) {
             sse.next();                                                   // snapshot
             for (int i = 1; i <= 8; i++) {
@@ -163,7 +168,7 @@ class TrackingIT {
             }
             List<Event> pushed = sse.drain(Duration.ofMillis(1500)).stream().filter(e -> e.name().equals("location")).toList();
             assertThat(pushed).hasSizeBetween(1, 3);                      // 8 pings in well under 2 intervals
-            assertThat(store.find(order).orElseThrow().riderLat()).isEqualTo(17.008);
+            await().atMost(Duration.ofSeconds(10)).until(() -> Double.valueOf(17.008).equals(store.find(order).orElseThrow().riderLat()));
             assertThat(sse.comments).contains("heartbeat");
         }
     }

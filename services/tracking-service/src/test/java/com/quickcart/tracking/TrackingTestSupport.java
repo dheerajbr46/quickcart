@@ -36,12 +36,14 @@ class TrackingTestSupport {
         // A consumer that dies mid-rebalance is only evicted after the session timeout (default 45s), stalling the
         // group's next assignment that long. 6s is the broker's minimum.
         registry.add("spring.kafka.consumer.properties.session.timeout.ms", () -> "6000");
+        registry.add("spring.kafka.consumer.properties.heartbeat.interval.ms", () -> "2000");   // ≤ 1/3 of the session
     }
 
     static String[] instanceArgs() {
         return new String[] { "--server.port=0", "--spring.kafka.bootstrap-servers=" + KAFKA.getBootstrapServers(),
                 "--spring.data.redis.host=" + REDIS.getHost(), "--spring.data.redis.port=" + REDIS.getFirstMappedPort(),
-                "--spring.kafka.consumer.properties.session.timeout.ms=6000" };
+                "--spring.kafka.consumer.properties.session.timeout.ms=6000",
+                "--spring.kafka.consumer.properties.heartbeat.interval.ms=2000" };
     }
 
     @Bean

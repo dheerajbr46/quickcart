@@ -222,7 +222,10 @@ class DeadLetterAdminIT {
     }
 
     private List<JsonNode> entriesFor(UUID eventId) {
-        return get("/admin/dlt").body().get("entries").valueStream()
+        Response list = get("/admin/dlt");
+        // Reading the DLT can time out on a loaded machine (seen once, B35): fail with the answer, not an NPE.
+        assertThat(list.status()).as("GET /admin/dlt -> %s", list.body()).isEqualTo(200);
+        return list.body().get("entries").valueStream()
                 .filter(e -> eventId.toString().equals(e.path("eventId").asString(null))).toList();
     }
 
