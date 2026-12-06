@@ -44,6 +44,7 @@ verdict() {
   sql payment_db "select 'ledger debits=' || coalesce(sum(amount_minor) filter (where direction = 'DEBIT'), 0)
     || ' credits=' || coalesce(sum(amount_minor) filter (where direction = 'CREDIT'), 0) from ledger_line" | sed 's/^/  /'
   load-tests/check-invariants.sh > "$OUT/chaos-invariants.txt" 2>&1; inv=$?
+  if [ "$inv" -gt 1 ]; then echo "invariant checker could not run (exit $inv):"; tail -5 "$OUT/chaos-invariants.txt"; return 1; fi
   # B27 and the two B39 orders are known, older violations; anything else is new.
   grep -v -E "b1ba19ff-c629|01a2490d-8ff5|01a2490d-be21" "$OUT/chaos-invariants.txt" | grep -E "^[a-z_]+ \| " > "$OUT/chaos-new-violations.txt"
   if [ -s "$OUT/chaos-new-violations.txt" ]; then echo "NEW INVARIANT VIOLATIONS:"; cat "$OUT/chaos-new-violations.txt"; return 1; fi
