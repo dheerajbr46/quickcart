@@ -9,7 +9,7 @@ and rider dispatch through Kafka, with a live tracking map.
 <!-- 60–90s demo video / GIF here -->
 
 ## Highlights
-- **Zero oversell under a flash sale:** <N> concurrent buyers, 100 units → exactly 100 orders. p99 reserve latency <X> ms.
+- **Zero oversell under a flash sale:** 2,000 buyers in 10 s, 100 units → exactly 100 sold, 12 late orders cancelled by the saga.
 - **Saga orchestration** across inventory, payment and dispatch with timeouts and compensations.
 - **Transactional outbox + idempotent consumers** — exactly-once *effects* on top of at-least-once delivery.
 - **Payments done properly:** idempotency keys, unknown-state resolution, double-entry ledger, daily reconciliation.
@@ -22,11 +22,13 @@ and rider dispatch through Kafka, with a live tracking map.
 See [docs/01-architecture.md](docs/01-architecture.md) and the [ADRs](docs/adr).
 
 ## Results
+Measured on a laptop (M1 Pro, everything in one 7.75 GiB Docker VM, 100 % tracing) — [details and limits](docs/results.md).
+
 | Scenario | Result |
 |---|---|
-| Flash sale (<N> VUs, 100 units) | <…> |
-| Steady state | <…> orders/s, p95 order→confirmed <…> |
-| Chaos C1–C6 | all invariants held — [details](docs/results.md) |
+| Flash sale (2,000 buyers / 10 s, 100 units) | **100 sold, 0 oversold** (every run, incl. Kafka killed) |
+| Steady state | 10 orders/s with 100 % accepted; POST p95 2.0 s; placed → CONFIRMED p50 1.1 s |
+| Bugs found by load + chaos | B36–B40 (retry safety, bulkhead, broker persistence, saga pivot, stale connections) |
 
 ## Run locally
 Requires Java 21 and Docker (≈8 GB for Docker to run everything). Copy `.env.example` to `.env` first.

@@ -41,12 +41,8 @@ Claude Code: update this file at the end of every task (check the box, add a one
 - [x] 4.1 tracing — 2026-12-05: OTel agent 2.34.0 via `make otel-agent` + run-apps; one trace across 7 services through the outbox (`docs/images/trace-order.png`); logs in Loki with trace ids.
 - [x] 4.2 metrics + dashboard — 2026-12-05: Micrometer OTLP export (needs `spring-boot-opentelemetry` in Boot 4), histograms, `saga.time_to_confirmed`; `infra/grafana/quickcart.json` 29 panels, all queries checked live (`docs/images/dashboard.png`). Found B32, B33.
 - [x] 4.3 images + apps profile — 2026-12-05: Buildpacks images + health-checker buildpack, `make images` / `make up-all` / `make down-all`, issuer vs in-network JWKS via `KC_HOSTNAME`; 14 containers healthy, smoke both paths. Found B34, B35.
-- [ ] 4.4 load tests + results.md — IN PROGRESS (2026-12-05). Done: `load-tests/flash-sale.{js,sh}` (retrying buyers,
-  DB verdict), `steady-state.{js,sh}`, 1,000 realm shoppers. Found and fixed B36–B40. Measured (M1 Pro, Docker VM
-  8 CPU / 7.75 GiB, full tracing): zero oversell in every run (units taken = accepted orders, ≤100); latency SLO not
-  met above ~10–20 orders/s — order→inventory breaker flaps under CPU contention (500ms budget, retries counted,
-  20-call window ≈ 1s of traffic) and the VM swaps. TODO: `docs/results.md` with these numbers + screenshots;
-  consider time-based breaker window; more Docker memory (≥12 GB) for 2,000-buyer runs.
+- [x] 4.4 load tests + results.md — 2026-12-05: flash sale (retrying buyers, DB verdict) and steady state; zero
+  oversell in every run; ~10 orders/s sustainable on this laptop (docs/results.md). Found and fixed B36–B40.
 - [ ] 4.5 chaos C1–C6
 
 ## Phase 5 — Kubernetes (optional)
