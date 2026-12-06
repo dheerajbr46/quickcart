@@ -79,7 +79,7 @@ public class PspClient {
                 return new PspLookup.Unavailable("HTTP " + status + (body == null ? "" : " " + body.code()));
             });
         } catch (ResourceAccessException e) {
-            return new PspLookup.Unavailable(e.getMessage());
+            return new PspLookup.Unavailable(describe(e));
         }
     }
 
@@ -102,7 +102,7 @@ public class PspClient {
                         i.currency(), i.capturedAt())).toList();
             });
         } catch (ResourceAccessException e) {
-            throw new SettlementUnavailableException("PSP settlement for " + date + ": " + e.getMessage());
+            throw new SettlementUnavailableException("PSP settlement for " + date + ": " + describe(e));
         }
     }
 
@@ -118,8 +118,15 @@ public class PspClient {
                     .body(body)
                     .exchange((request, response) -> toResponse(response));
         } catch (ResourceAccessException e) {
-            return new PspResponse.Unavailable(null, e.getMessage());
+            return new PspResponse.Unavailable(null, describe(e));
         }
+    }
+
+    /** "I/O error on POST …: null" hides a timeout; the root cause's type says what happened. */
+    static String describe(ResourceAccessException e) {
+        Throwable root = e.getMostSpecificCause();
+        return root == e ? String.valueOf(e.getMessage())
+                : root.getClass().getSimpleName() + (root.getMessage() == null ? "" : ": " + root.getMessage());
     }
 
     private static PspResponse toResponse(ConvertibleClientHttpResponse response) throws java.io.IOException {
