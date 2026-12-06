@@ -101,6 +101,17 @@ resilience4j:
         failure-rate-threshold: 50
         wait-duration-in-open-state: 10s
         permitted-number-of-calls-in-half-open-state: 3
+        # A full bulkhead is our own saturation, not a failing service: never open the breaker for it (B37).
+        ignore-exceptions:
+          - io.github.resilience4j.bulkhead.BulkheadFullException
+  # Spring Cloud CircuitBreaker wraps every breaker in a semaphore bulkhead; its default (25 concurrent calls, no
+  # wait) silently capped each service at 25 in-flight requests (B37). 200 ≈ 5s time limit × 40 req/s worst case per
+  # service; past it the caller gets a fast 503 UPSTREAM_BUSY + Retry-After: 1 instead of queueing.
+  bulkhead:
+    configs:
+      default:
+        max-concurrent-calls: 200
+        max-wait-duration: 0
   timelimiter:
     configs:
       default:

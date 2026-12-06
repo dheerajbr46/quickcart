@@ -17,10 +17,14 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -31,6 +35,10 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.quickcart.web.test.TestTokens;
 import com.redis.testcontainers.RedisContainer;
+
+import io.github.resilience4j.bulkhead.BulkheadRegistry;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -46,6 +54,7 @@ import tools.jackson.databind.json.JsonMapper;
         "resilience4j.circuitbreaker.instances.payment-service.sliding-window-size=4",
         "resilience4j.circuitbreaker.instances.payment-service.minimum-number-of-calls=4",
         "resilience4j.circuitbreaker.instances.payment-service.wait-duration-in-open-state=60s",
+        "resilience4j.bulkhead.instances.inventory-service.max-concurrent-calls=2",
 })
 class GatewayIT {
 
@@ -233,6 +242,45 @@ class GatewayIT {
         }
         assertThat(codes.subList(0, 4)).containsOnly("SERVICE_UNAVAILABLE");
         assertThat(codes.getLast()).isEqualTo("CIRCUIT_OPEN");
+    }
+
+    /**
+     * B37: the bulkhead Spring Cloud CircuitBreaker puts around every route rejects calls past its limit. That is
+     * local saturation, not a failing service: a fast 503 UPSTREAM_BUSY, and the breaker must not count it (it did,
+     * so one burst opened the breaker and turned away every caller for 10s).
+     */
+    @Test
+    void burstPastTheBulkhead_isAFast503Busy_andDoesNotOpenTheBreaker(@Autowired CircuitBreakerRegistry breakers,
+            @Autowired BulkheadRegistry bulkheads) throws Exception {
+        assertThat(bulkheads.bulkhead("order-service").getBulkheadConfig().getMaxConcurrentCalls()).isEqualTo(200);
+        upstream.stubFor(get("/stores/slow").willReturn(aResponse().withStatus(200).withBody("{}").withFixedDelay(400)));
+        List<String> outcomes = new ArrayList<>();
+        try (ExecutorService pool = Executors.newFixedThreadPool(8)) {
+            for (int burst = 0; burst < 4; burst++) {
+                List<CompletableFuture<HttpResponse<String>>> calls = new ArrayList<>();
+                for (int i = 0; i < 8; i++) {
+                    calls.add(CompletableFuture.supplyAsync(() -> {
+                        try {
+                            return send("GET", "/api/stores/slow", null, null);
+                        } catch (Exception e) {
+                            throw new IllegalStateException(e);
+                        }
+                    }, pool));
+                }
+                for (CompletableFuture<HttpResponse<String>> call : calls) {
+                    HttpResponse<String> response = call.join();
+                    if (response.statusCode() == 200) {
+                        outcomes.add("OK");
+                    } else {
+                        assertThat(response.headers().firstValue("Retry-After")).hasValue("1");
+                        outcomes.add(problem(response, 503, "UPSTREAM_BUSY").get("code").asString());
+                    }
+                }
+            }
+        }
+        assertThat(outcomes).contains("OK", "UPSTREAM_BUSY").doesNotContain("CIRCUIT_OPEN");
+        assertThat(outcomes.stream().filter("UPSTREAM_BUSY"::equals).count()).isGreaterThan(16);   // > 50% of 32
+        assertThat(breakers.circuitBreaker("inventory-service").getState()).isEqualTo(CircuitBreaker.State.CLOSED);
     }
 
     @Test

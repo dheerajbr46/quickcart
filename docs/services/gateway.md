@@ -41,6 +41,10 @@ password and client secret are Keycloak import placeholders filled from `.env` (
   limiter. It trips on timeouts and connection errors only, not on a service's own 5xx (e.g. order-service's 503
   `INVENTORY_UNAVAILABLE` reaches the client with its `Retry-After`). A timeout is **504** `UPSTREAM_TIMEOUT`: the
   request may have been processed, so clients retry `POST /orders` with the same Idempotency-Key.
+- Bulkhead per service (Spring Cloud CircuitBreaker adds one implicitly; default 25 calls, no wait). Set
+  explicitly: 200 concurrent calls, no wait. A full bulkhead is **503** `UPSTREAM_BUSY` + `Retry-After: 1`, and the
+  breaker ignores `BulkheadFullException` (B37): our own saturation must not read as the service failing.
+  Fallbacks log the cause of every counted failure (B32 lesson).
 - Track route: `SetPath=/orders/{orderId}/track`, no breaker (its time limiter would end the stream) and
   `response-timeout: -1` (heartbeats are 15s apart). Query tokens off (ADR-0012 §6).
 - `X-Correlation-Id`: a WebFilter before security keeps a safe client value (`[A-Za-z0-9._-]{1,64}`) or makes a UUID,
