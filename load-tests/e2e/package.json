@@ -1,0 +1,9 @@
+{
+  "name": "quickcart-e2e",
+  "private": true,
+  "description": "Browser checks against the running stack (make e2e)",
+  "type": "module",
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}

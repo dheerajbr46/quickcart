@@ -1,6 +1,6 @@
 COMPOSE = docker compose -f infra/docker-compose.yml --env-file .env
 
-.PHONY: up down logs topics reset verify apps apps-stop smoke check-isolation check-invariants test-invariants otel-agent images up-all down-all chaos demo
+.PHONY: e2e up down logs topics reset verify apps apps-stop smoke check-isolation check-invariants test-invariants otel-agent images up-all down-all chaos demo
 
 # Compose is run with --env-file .env, so every compose target needs the file to exist.
 .env:
@@ -85,5 +85,14 @@ chaos: .env
 demo: .env
 	load-tests/demo/scenarios.sh | tee docs/demo/scenarios.txt
 	set -a; . ./.env; set +a; node load-tests/demo/record-happy-path.mjs
+
+# End to end against the running stack (`make up-all`): one order to DELIVERED through the gateway, then the browser
+# checks of sign-in and token handling (ADR-0021). Playwright and Chromium are installed on first use.
+e2e: .env load-tests/e2e/node_modules
+	load-tests/smoke.sh
+	set -a; . ./.env; set +a; node load-tests/e2e/browser-auth.mjs
+load-tests/e2e/node_modules: load-tests/e2e/package.json load-tests/e2e/package-lock.json
+	cd load-tests/e2e && npm ci --no-audit --no-fund && npx playwright install chromium
+	touch load-tests/e2e/node_modules
 
 # Phase 5 (Kubernetes) is not built.

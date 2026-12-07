@@ -3,6 +3,7 @@ interview-notes/
 .env
 
 # Build
+node_modules/
 target/
 *.class
 *.jar
