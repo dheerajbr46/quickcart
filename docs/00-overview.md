@@ -23,7 +23,7 @@ It forces the hard distributed-systems problems that real companies face:
 - 6 services: gateway, order, inventory, payment, dispatch, tracking
 - 2 tools: mock-psp (fake payment gateway), rider-simulator
 - Double-entry ledger + daily reconciliation against PSP settlement report
-- Local stack via docker compose; optional Kubernetes (kind + Helm) deployment
+- Local stack via docker compose; optional Kubernetes (kind + Helm) deployment (Phase 5, not built yet)
 - Load tests (k6), chaos demos, tracing, dashboards, ADRs
 - A tiny static tracking page (Leaflet map) served by tracking-service, for the demo video
 

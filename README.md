@@ -5,7 +5,10 @@
 10-minute grocery delivery backend: 6 Spring Boot microservices coordinating orders, stock, payments
 and rider dispatch through Kafka, with a live tracking map.
 
-<!-- 60–90s demo video / GIF here -->
+![Placing an order and following it live: placed → rider assigned → out for delivery → delivered](docs/demo/happy-path.gif)
+
+*The live tracking page (Keycloak login, SSE updates, rider on the map). Full recording:
+[docs/demo/video/happy-path.webm](docs/demo/video/happy-path.webm) · every negative scenario: [docs/demo](docs/demo).*
 
 ## Highlights
 - **Zero oversell under a flash sale:** 2,000 buyers in 10 s, 100 units → exactly 100 sold, 12 late orders cancelled by the saga.
@@ -218,4 +221,6 @@ Progress: [docs/progress.md](docs/progress.md) · every bug found and fixed: [do
 
 ## Tech
 Java 21 · Spring Boot · Spring Cloud Gateway · Spring Kafka · Postgres · Flyway · Redis · Keycloak ·
-Resilience4j · OpenTelemetry · Grafana · Testcontainers · k6 · Docker · Kubernetes (kind, Helm, Strimzi, CloudNativePG)
+Resilience4j · OpenTelemetry · Grafana · Testcontainers · k6 · Playwright · Docker Compose · GitHub Actions
+
+Not built yet: a Kubernetes deployment (kind, Helm, Strimzi, CloudNativePG) — Phase 5 in [docs/progress.md](docs/progress.md).
