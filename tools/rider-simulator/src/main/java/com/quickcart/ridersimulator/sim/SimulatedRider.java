@@ -17,6 +17,7 @@ import com.quickcart.contracts.GeoPoint;
  *
  * <pre>
  * STARTING --online--> IDLE --offer--> DECIDING --accept--> TO_STORE --pickup--> TO_CUSTOMER --deliver--> IDLE
+ *     |  busy (409): resume the order dispatch says it holds --------^ (or TO_CUSTOMER if already picked up)
  *                        ^                 |decline/409            |409 (cancelled)
  *                        +-----------------+-------------------------+
  * </pre>
@@ -83,7 +84,7 @@ public final class SimulatedRider {
                         nextPing = now;
                         nextPoll = now;
                     } else {
-                        log.warn("Rider {} cannot go online (dispatch says it is busy); retrying", number);
+                        resume(now, dispatch);
                     }
                 }
             }
@@ -143,6 +144,22 @@ public final class SimulatedRider {
             nextPing = now.plus(sim.properties().pingInterval());
             sim.locations().publish(id, position, now, activeOrderId());
         }
+    }
+
+    /**
+     * Dispatch says this rider is busy: the simulator restarted while the rider held an order. Carry on with it,
+     * to the store or, if already picked up, to the customer. (Before: the rider retried going online forever.)
+     */
+    private void resume(Instant now, DispatchApi dispatch) {
+        Optional<Offer> held = dispatch.currentAssignment(id);
+        if (held.isEmpty()) {
+            log.warn("Rider {} cannot go online (dispatch says it is busy) and holds no order; retrying", number);
+            return;   // finished or cancelled in between: the next poll goes online
+        }
+        offer = held.get();
+        state = offer.pickedUp() ? State.TO_CUSTOMER : State.TO_STORE;
+        nextPing = now;
+        log.info("Rider {} resumes order {} ({})", number, offer.orderId(), offer.pickedUp() ? "to the customer" : "to the store");
     }
 
     private void wander(double seconds, Simulation sim) {

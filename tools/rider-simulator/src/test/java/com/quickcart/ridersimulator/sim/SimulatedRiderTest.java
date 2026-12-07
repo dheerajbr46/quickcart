@@ -64,6 +64,49 @@ class SimulatedRiderTest {
     }
 
     @Test
+    void restartedWhileHoldingAnAcceptedOrder_resumesToTheStore_thenDelivers() {
+        Simulation sim = simulation(0.9, 10, FakeWorld.fixed(0.0));
+        SimulatedRider rider = new SimulatedRider(1, UUID.randomUUID(), STORE, ONE_KM_NORTH);   // restarted away from the store
+        world.heldAssignment = new Offer(order, STORE, ONE_KM_NORTH, false);
+
+        runUntil(rider, sim, State.TO_STORE, 2);
+        assertThat(rider.activeOrderId()).isEqualTo(order);
+        runUntil(rider, sim, State.TO_CUSTOMER, 100);
+        runUntil(rider, sim, State.IDLE, 100);
+
+        assertThat(world.calls).containsExactly("online", "assignment", "pickup", "deliver");
+    }
+
+    @Test
+    void restartedAfterPickup_resumesToTheCustomer_withoutPickingUpAgain() {
+        Simulation sim = simulation(0.9, 10, FakeWorld.fixed(0.0));
+        SimulatedRider rider = rider();
+        world.heldAssignment = new Offer(order, STORE, ONE_KM_NORTH, true);
+
+        runUntil(rider, sim, State.TO_CUSTOMER, 2);
+        runUntil(rider, sim, State.IDLE, 100);
+
+        assertThat(world.calls).containsExactly("online", "assignment", "deliver");
+        assertThat(rider.position()).isEqualTo(ONE_KM_NORTH);
+    }
+
+    @Test
+    void busyButTheOrderFinishedBeforeTheLookup_staysStartingAndGoesOnlineNextPoll() {
+        Simulation sim = simulation(0.9, 10, FakeWorld.fixed(0.0));
+        SimulatedRider rider = rider();
+        world.heldAssignment = new Offer(order, STORE, ONE_KM_NORTH, false);
+        world.assignmentGoneBeforeLookup = true;
+
+        rider.tick(now, sim);
+        assertThat(rider.state()).isEqualTo(State.STARTING);
+
+        world.heldAssignment = null;
+        now = now.plus(Duration.ofSeconds(2));   // next poll
+        rider.tick(now, sim);
+        assertThat(rider.state()).isEqualTo(State.IDLE);
+    }
+
+    @Test
     void pingsEveryTwoSeconds_onceOnline_neverBefore() {
         Simulation sim = simulation(0.9, 10, FakeWorld.fixed(0.0));
         SimulatedRider rider = rider();

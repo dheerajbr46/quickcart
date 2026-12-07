@@ -63,6 +63,17 @@ class DispatchHttpClient implements DispatchApi {
     }
 
     @Override
+    public Optional<Offer> currentAssignment(UUID riderId) {
+        HttpResponse<byte[]> response = send("GET", riderId, "/riders/" + riderId + "/assignment");
+        if (response.statusCode() != 200) {
+            return Optional.empty();
+        }
+        JsonNode body = WireJson.MAPPER.readTree(response.body());
+        return Optional.of(new Offer(UUID.fromString(body.get("orderId").asString()), point(body.get("pickup")),
+                point(body.get("dropoff")), "PICKED_UP".equals(body.get("status").asString())));
+    }
+
+    @Override
     public boolean accept(UUID riderId, UUID orderId) {
         return post(riderId, "/riders/" + riderId + "/offers/" + orderId + "/accept");
     }

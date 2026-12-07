@@ -53,6 +53,12 @@ public class DispatchRepository {
                 DispatchRepository::map, riderId).stream().findFirst();
     }
 
+    /** The order a rider has accepted and not yet delivered (ASSIGNED or PICKED_UP), if any. */
+    public Optional<Assignment> findActive(UUID riderId) {
+        return jdbc.query(ASSIGNMENT + " where rider_id = ? and status in ('ASSIGNED', 'PICKED_UP') order by created_at desc limit 1",
+                DispatchRepository::map, riderId).stream().findFirst();
+    }
+
     /** Orders whose assignment is SEARCHING, oldest first. No lock: each is then handled in its own transaction. */
     public List<UUID> searchingOrders(int limit) {
         return jdbc.queryForList("select order_id from assignment where status = 'SEARCHING' order by created_at limit ?",

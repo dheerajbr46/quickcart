@@ -22,6 +22,10 @@ class FakeWorld implements DispatchApi, LocationSink {
     Offer pendingOffer;
     boolean down;
     boolean acceptAllowed = true;
+    /** Set: dispatch answers 409 busy to online and reports this order as the rider's current one. */
+    Offer heldAssignment;
+    /** The race: online says busy, but by the lookup the order was delivered or cancelled. */
+    boolean assignmentGoneBeforeLookup;
 
     static SimProperties properties(double acceptRate, double speedMultiplier) {
         return new SimProperties(1, "http://unused", Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(2),
@@ -55,7 +59,13 @@ class FakeWorld implements DispatchApi, LocationSink {
     @Override
     public boolean online(UUID riderId) {
         call("online");
-        return true;
+        return heldAssignment == null;
+    }
+
+    @Override
+    public Optional<Offer> currentAssignment(UUID riderId) {
+        call("assignment");
+        return assignmentGoneBeforeLookup ? Optional.empty() : Optional.ofNullable(heldAssignment);
     }
 
     @Override
@@ -97,6 +107,7 @@ class FakeWorld implements DispatchApi, LocationSink {
     @Override
     public boolean deliver(UUID riderId, UUID orderId) {
         call("deliver");
+        heldAssignment = null;
         return true;
     }
 

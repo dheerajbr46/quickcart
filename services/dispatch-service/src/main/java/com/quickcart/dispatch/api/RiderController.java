@@ -52,6 +52,16 @@ class RiderController {
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
+    /**
+     * The order the rider is busy with (accepted, maybe picked up), so a rider app that restarted mid-delivery can
+     * carry on: {@code online} answers 409 while a rider is busy, and this says with what. 204 when none.
+     */
+    @GetMapping("/assignment")
+    ResponseEntity<AssignmentView> assignment(@PathVariable UUID riderId, @AuthenticationPrincipal Jwt caller) {
+        return repository.findActive(self(riderId, caller)).map(AssignmentView::of).map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
     @PostMapping("/offers/{orderId}/accept")
     AssignmentView accept(@PathVariable UUID riderId, @PathVariable UUID orderId, @AuthenticationPrincipal Jwt caller) {
         return AssignmentView.of(dispatch.accept(self(riderId, caller), orderId));

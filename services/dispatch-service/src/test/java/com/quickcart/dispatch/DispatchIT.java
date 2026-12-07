@@ -141,9 +141,18 @@ class DispatchIT {
         assertThat(offer.body().get("orderId").asString()).isEqualTo(order.toString());
         assertThat(get("/riders/" + R1 + "/offer", R1).status()).isEqualTo(204);
 
+        assertThat(get("/riders/" + R2 + "/assignment", R2).status()).isEqualTo(204);   // only an offer so far
         assertThat(post("/riders/" + R2 + "/offers/" + order + "/accept", R2).status()).isEqualTo(200);
+        assertThat(post("/riders/" + R2 + "/online", R2).status()).isEqualTo(409);   // busy: a restarted app asks...
+        Response held = get("/riders/" + R2 + "/assignment", R2);                      // ...what with, and carries on
+        assertThat(held.status()).isEqualTo(200);
+        assertThat(held.body().get("orderId").asString()).isEqualTo(order.toString());
+        assertThat(held.body().get("status").asString()).isEqualTo("ASSIGNED");
+        assertThat(get("/riders/" + R2 + "/assignment", R1).status()).isEqualTo(403);  // only the rider themself
         assertThat(post("/riders/" + R2 + "/orders/" + order + "/pickup", R2).status()).isEqualTo(204);
+        assertThat(get("/riders/" + R2 + "/assignment", R2).body().get("status").asString()).isEqualTo("PICKED_UP");
         assertThat(post("/riders/" + R2 + "/orders/" + order + "/deliver", R2).status()).isEqualTo(204);
+        assertThat(get("/riders/" + R2 + "/assignment", R2).status()).isEqualTo(204);
 
         List<Record> events = events(order);
         assertThat(events).hasSize(3);

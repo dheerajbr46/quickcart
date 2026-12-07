@@ -66,5 +66,6 @@ Each rider is a state machine on a scheduler:
   `POST /admin/speed?multiplier=` (0 < m ≤ 10000).
 - Gotcha found: declaring a `JsonMapper` @Bean replaced Boot's mapper and silently broke ProblemDetail output
   (`code` nested under `properties`). The wire mapper is a constant, not a bean.
-- Known limit: if the simulator restarts while dispatch still holds a rider OFFERED/ASSIGNED, `online` gets 409 and
-  that rider waits (retrying) until the assignment ends. Offer expiry (Phase 2) frees OFFERED riders.
+- Restart mid-delivery (bug-log B45): `online` gets 409 while dispatch holds the rider. The rider then asks
+  `GET /riders/{id}/assignment` and carries on with that order — to the store, or straight to the customer if it was
+  already picked up. A rider holding only an OFFER gets 204 there and retries until the offer expires (≤ 30 s).

@@ -84,6 +84,7 @@ On `AssignRider`: create assignment SEARCHING (search_deadline = now + 10 min), 
 |---|---|---|
 | POST | `/riders/{id}/online` / `/offline` | status change |
 | GET | `/riders/{id}/offer` | current offer or 204 |
+| GET | `/riders/{id}/assignment` | the order the rider holds (ASSIGNED or PICKED_UP) or 204; lets a restarted rider app carry on (B45) |
 | POST | `/riders/{id}/offers/{orderId}/accept` | OFFERED→ASSIGNED, outbox `RiderAssigned(etaSeconds)` (ETA = haversine / 20 km/h) |
 | POST | `/riders/{id}/offers/{orderId}/decline` | back to AVAILABLE, try next rider |
 | POST | `/riders/{id}/orders/{orderId}/pickup` | outbox `OrderPickedUp` |

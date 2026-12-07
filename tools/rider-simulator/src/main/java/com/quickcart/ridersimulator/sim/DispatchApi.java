@@ -15,6 +15,9 @@ public interface DispatchApi {
 
     Optional<Offer> offer(UUID riderId);
 
+    /** The order this rider already holds (accepted, maybe picked up), e.g. after the simulator restarted. */
+    Optional<Offer> currentAssignment(UUID riderId);
+
     boolean accept(UUID riderId, UUID orderId);
 
     boolean decline(UUID riderId, UUID orderId);

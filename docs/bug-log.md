@@ -54,6 +54,7 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 | B42 | 4.5 | tracking | `./mvnw verify`: "Surefire is going to kill self fork JVM … 30 seconds after System.exit(0)" in tracking-service; in production every shutdown would hang 30s | Graceful shutdown waited for open SSE streams, which never end on their own. `SseHub` is a `SmartLifecycle` stopping before the graceful-shutdown phase and ends every stream; clients reconnect with backoff; `SseHubTest` |
 | B43 | perf | messaging | First wake-on-commit build (ADR-0019): trace volume jumped, Tempo OOM-killed, Keycloak killed, load test collapsed | The OpenTelemetry agent propagates the submitting thread's context into executor tasks, so each relay pass became spans of the order that committed. Pass submitted under `Context.root()`; lgtm CPU back to normal |
 | B44 | perf | measurement | Load results swung from 451/451 to 0/291 accepted for identical code and settings; a cold restart of all containers did not help | Not the code: macOS had 8.8 GB of 10 GB swap in use and the Docker VM was mostly paged out to the host's SSD (VM load average 32 at idle). Docker Desktop restarted before every run, runs ordered baseline/new/new/baseline; earlier contaminated runs discarded |
+| B45 | e2e | rider-simulator + dispatch | After Docker restarts mid-run, all 20 simulated riders stayed ASSIGNED to old orders forever: `online` → 409 busy, retried every 2 s; every new order waited for a rider until its 10-minute deadline (`make e2e` smoke timed out) | Was a "known limitation". Dispatch `GET /riders/{id}/assignment` returns the held order; the simulator resumes it (to the store, or to the customer if picked up). `DispatchIT`, 3 `SimulatedRiderTest` cases; the 20 stuck riders recovered on the live stack |
 
 ## Details
 
@@ -349,7 +350,6 @@ Status: **all entries resolved** except where marked *open* (one: B21 root cause
 ## Known limitations (deliberate, tracked)
 - A rider who declined or let an offer expire is never re-offered that order; if every nearby rider passes, the order waits for new riders until the 10-minute search deadline, then fails and is cancelled.
 - A payment the PSP keeps answering `PENDING` stays pending (visible in `quickcart.payment.resolver` metrics, not escalated).
-- If the rider simulator restarts while dispatch holds one of its riders OFFERED/ASSIGNED, that rider gets 409 on `online` and waits.
 - Kafka keeps its log on the `kafkadata` volume (B38): `make down` keeps messages, `make reset` (down -v) discards them.
 - mock-psp keeps authorizations in memory: after it restarts, reconciliation of that day reports the earlier
   captures as MISSING_IN_PSP (true from the mock's point of view; a real PSP does not forget).
